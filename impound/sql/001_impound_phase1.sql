@@ -498,6 +498,8 @@ begin
 end $$;
 
 -- ---------- إدارة الموظفين (المدير) ----------
+-- ملاحظة: 006_first_login_password.sql يعيد تعريف imp_staff_list و imp_staff_save
+-- (إنشاء حساب البوابة بلا كلمة مرور). إذا أعدت تنفيذ هذا الملف فنفّذ 006 بعده.
 create or replace function public.imp_staff_list(p_token text) returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare s public.imp_staff;

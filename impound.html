@@ -884,23 +884,41 @@ function viewStaff(V){
   V.innerHTML = '<div class="center muted">جارٍ التحميل…</div>';
   rpc('imp_staff_list').then(function(r){
     var siteChecks = ME.all_sites.filter(function(s){return s.active;}).map(function(s){ return '<label class="chk"><input type="checkbox" class="sSite" value="'+s.code+'"> '+esc(s.name)+'</label>'; }).join('');
-    V.innerHTML = '<div class="card"><h2>إضافة موظف أو تعديله</h2><p class="muted" style="margin-bottom:10px">اسم المستخدم هو نفس اسم الدخول في البوابة.</p>'
+    V.innerHTML = '<div class="card"><h2>إضافة موظف أو تعديله</h2><p class="muted" style="margin-bottom:10px">اسم المستخدم هو نفس اسم الدخول في البوابة. لموظف جديد اكتب اسم دخول بالإنجليزية بلا كلمة مرور، ويختار هو كلمة المرور عند أول دخول.</p>'
       + '<div class="row"><div class="field grow"><label>اسم المستخدم</label><input id="sUser" class="mono" autocapitalize="off"></div><div class="field grow"><label>الاسم الظاهر</label><input id="sName"></div></div>'
       + '<div class="field"><label>الدور</label><select id="sRole">'+Object.keys(ROLE_NAMES).map(function(k){ return '<option value="'+k+'">'+ROLE_NAMES[k]+'</option>'; }).join('')+'</select></div>'
       + '<div class="field"><label>المواقع المسموحة</label><div class="row">'+siteChecks+'</div><div class="hint">للحارس وموظف ذهبان. المدير يرى كل المواقع.</div></div>'
       + '<label class="chk"><input type="checkbox" id="sActive" checked> فعّال</label>'
       + '<button class="btn" id="sSave">حفظ</button><div id="sMsg"></div></div>'
-      + '<div class="card"><h2>الموظفون</h2><table class="t"><tr><th>المستخدم</th><th>الاسم</th><th>الدور</th><th>المواقع</th><th></th></tr>'
+      + '<div class="card"><h2>الموظفون</h2><table class="t"><tr><th>المستخدم</th><th>الاسم</th><th>الدور</th><th>المواقع</th><th>الدخول</th><th></th></tr>'
       + r.map(function(s){ return '<tr style="'+(s.active?'':'opacity:.5')+'"><td class="mono">'+esc(s.username)+'</td><td>'+esc(s.display_name)+'</td><td>'+esc(ROLE_NAMES[s.role])+'</td><td>'
-        + esc(s.sites.map(function(c){return SITES[c]||c;}).join('، '))+'</td><td><button class="btn ghost" data-u="'+esc(JSON.stringify(s))+'" onclick="editStaff(this)">تعديل</button></td></tr>'; }).join('')
+        + esc(s.sites.map(function(c){return SITES[c]||c;}).join('، '))+'</td><td>'+pwStatus(s)+'</td><td><button class="btn ghost" data-u="'+esc(JSON.stringify(s))+'" onclick="editStaff(this)">تعديل</button>'
+        + (s.portal && s.username !== ME.username ? ' <button class="btn ghost" data-n="'+esc(s.username)+'" onclick="resetStaffPw(this)">إعادة تعيين كلمة المرور</button>' : '')
+        + '</td></tr>'; }).join('')
       + '</table></div>';
     $('sSave').onclick = function(){
       var sites = Array.prototype.slice.call(document.querySelectorAll('.sSite:checked')).map(function(x){ return x.value; });
       rpc('imp_staff_save', {p_username:$('sUser').value, p_name:$('sName').value, p_role:$('sRole').value, p_sites:sites, p_active:$('sActive').checked})
-        .then(function(){ toast('✓ تم الحفظ'); viewStaff(V); })
+        .then(function(r){
+          toast(r && r.created ? '✓ أُنشئ الحساب. أعطِ الموظف اسم الدخول فقط، ويختار كلمة المرور عند أول دخول' : '✓ تم الحفظ', r && r.created ? 6000 : 2600);
+          viewStaff(V);
+        })
         .catch(function(e){ $('sMsg').innerHTML = '<div class="msg err">'+esc(e.message)+'</div>'; });
     };
   }).catch(function(e){ fail(V,e); });
+}
+function pwStatus(s){
+  if(!s.portal) return '<span class="muted">لا حساب في البوابة</span>';
+  if(s.pw_pending) return '<span style="color:#B45309">بانتظار تعيين كلمة المرور</span>';
+  if(s.pw_expired) return '<span class="muted">انتهت مهلة التعيين</span>';
+  return '✓';
+}
+function resetStaffPw(btn){
+  var u = btn.getAttribute('data-n');
+  if(!window.confirm('إعادة تعيين كلمة مرور ' + u + '؟ ستتوقف كلمة مروره الحالية، ويختار كلمة جديدة عند دخوله التالي.')) return;
+  rpc('imp_staff_reset_password', {p_username:u})
+    .then(function(){ toast('✓ يختار ' + u + ' كلمة مرور جديدة عند دخوله التالي'); viewStaff($('view')); })
+    .catch(function(e){ toast(e.message); });
 }
 function editStaff(btn){
   var s = JSON.parse(btn.getAttribute('data-u'));

@@ -79,7 +79,13 @@ input:focus{
   outline:none;border-color:var(--navy);background:#fff;
   box-shadow:0 0 0 3px rgba(1,0,154,.13);
 }
-#pass{font-family:'Roboto Mono',monospace;letter-spacing:2px}
+#pass,#newPass,#newPass2{font-family:'Roboto Mono',monospace;letter-spacing:2px}
+.setup{display:none}
+.setup.on{display:block}
+.login.off{display:none}
+.setup-note{background:#EEF0FB;color:var(--navy);border-radius:7px;padding:9px 12px;font-size:12.5px;margin-bottom:13px}
+.first-hint{font-size:11.5px;color:var(--muted);text-align:center;margin-top:12px}
+.link-btn{background:none;border:0;color:var(--muted);font-size:12px;text-decoration:underline;width:100%;margin-top:10px}
 .field{margin-bottom:13px}
 
 button{font-family:inherit;cursor:pointer;border:1px solid transparent}
@@ -190,6 +196,7 @@ button:focus-visible,a:focus-visible{outline:2px solid var(--amber);outline-offs
       <input id="user" type="text" autocomplete="username" placeholder="مثال: ali"
              onkeydown="if(event.key==='Enter')document.getElementById('pass').focus()">
     </div>
+    <div class="login" id="loginPart">
     <div class="field">
       <label for="pass">كلمة المرور</label>
       <input id="pass" type="password" autocomplete="current-password"
@@ -197,6 +204,25 @@ button:focus-visible,a:focus-visible{outline:2px solid var(--amber);outline-offs
     </div>
 
     <button class="btn-go" id="goBtn" onclick="doLogin()">دخول</button>
+    <p class="first-hint">أول دخول لك؟ اكتب اسم المستخدم واضغط «دخول» لاختيار كلمة المرور.</p>
+    </div>
+
+    <!-- أول دخول: الموظف يختار كلمة المرور بنفسه -->
+    <div class="setup" id="setupPart">
+      <div class="setup-note">أهلاً بك. هذا أول دخول لك، فاختر كلمة المرور التي تناسبك (6 أحرف على الأقل).</div>
+      <div class="field">
+        <label for="newPass">كلمة المرور الجديدة</label>
+        <input id="newPass" type="password" autocomplete="new-password" placeholder="••••••••"
+               onkeydown="if(event.key==='Enter')document.getElementById('newPass2').focus()">
+      </div>
+      <div class="field">
+        <label for="newPass2">أعد كتابة كلمة المرور</label>
+        <input id="newPass2" type="password" autocomplete="new-password" placeholder="••••••••"
+               onkeydown="if(event.key==='Enter')doSetPassword()">
+      </div>
+      <button class="btn-go" id="setBtn" onclick="doSetPassword()">حفظ كلمة المرور والدخول</button>
+      <button class="link-btn" onclick="cancelSetup()">رجوع</button>
+    </div>
   </div>
 </div>
 
@@ -286,15 +312,24 @@ function doLogin(){
   var u = document.getElementById('user').value.trim().toLowerCase();
   var p = document.getElementById('pass').value;
   if(!u){ showErr('أدخل اسم المستخدم'); return; }
-  if(!p){ showErr('أدخل كلمة المرور'); return; }
 
   var btn = document.getElementById('goBtn');
   btn.disabled = true;
   btn.textContent = 'جارٍ التحقق…';
   document.getElementById('err').className = 'err';
 
-  authRpc('app_login', { p_username: u, p_password: p })
+  // بلا كلمة مرور، أو فشل الدخول: هل هذا الحساب ينتظر تعيين كلمة المرور؟
+  var login = p ? authRpc('app_login', { p_username: u, p_password: p })
+                : Promise.resolve({ ok:false, error:'أدخل كلمة المرور' });
+  login
     .then(function(r){
+      if(r && r.ok) return r;
+      return authRpc('app_first_login_check', { p_username: u })
+        .then(function(c){ return (c && c.setup) ? { setup:true } : r; },
+              function(){ return r; });
+    })
+    .then(function(r){
+      if(r && r.setup){ showSetup(); return; }
       if(!r || !r.ok){
         showErr((r && r.error) || 'بيانات الدخول غير صحيحة');
         return;
@@ -307,6 +342,52 @@ function doLogin(){
     .then(function(){
       btn.disabled = false;
       btn.textContent = 'دخول';
+    });
+}
+
+function showSetup(){
+  document.getElementById('err').className = 'err';
+  document.getElementById('pass').value = '';
+  document.getElementById('user').readOnly = true;
+  document.getElementById('loginPart').classList.add('off');
+  document.getElementById('setupPart').classList.add('on');
+  document.getElementById('newPass').focus();
+}
+
+function cancelSetup(){
+  document.getElementById('err').className = 'err';
+  document.getElementById('newPass').value = '';
+  document.getElementById('newPass2').value = '';
+  document.getElementById('user').readOnly = false;
+  document.getElementById('setupPart').classList.remove('on');
+  document.getElementById('loginPart').classList.remove('off');
+  document.getElementById('user').focus();
+}
+
+function doSetPassword(){
+  var u  = document.getElementById('user').value.trim().toLowerCase();
+  var p1 = document.getElementById('newPass').value;
+  var p2 = document.getElementById('newPass2').value;
+  if(p1.length < 6){ showErr('كلمة المرور 6 أحرف على الأقل'); return; }
+  if(p1 !== p2){ showErr('كلمتا المرور غير متطابقتين'); return; }
+
+  var btn = document.getElementById('setBtn');
+  btn.disabled = true;
+  btn.textContent = 'جارٍ الحفظ…';
+  document.getElementById('err').className = 'err';
+
+  authRpc('app_set_first_password', { p_username: u, p_password: p1 })
+    .then(function(r){
+      if(!r || !r.ok){ showErr((r && r.error) || 'تعذّر حفظ كلمة المرور'); return; }
+      try { localStorage.setItem(SESSION_KEY, r.token); } catch(e){}
+      document.getElementById('newPass').value = '';
+      document.getElementById('newPass2').value = '';
+      enter({ name:r.name, role:r.role, username:r.username });
+    })
+    .catch(function(e){ showErr(e.message || 'تعذّر حفظ كلمة المرور'); })
+    .then(function(){
+      btn.disabled = false;
+      btn.textContent = 'حفظ كلمة المرور والدخول';
     });
 }
 
