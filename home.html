@@ -90,6 +90,15 @@ button{font-family:inherit;cursor:pointer;border:1px solid transparent}
 }
 .btn-go:hover{background:#0D0C7A}
 .btn-go:disabled{background:#9AA0B8;cursor:not-allowed}
+.or-line{display:flex;align-items:center;gap:10px;margin:16px 0 10px;color:#8A8FA8;font-size:12px}
+.or-line:before,.or-line:after{content:"";flex:1;height:1px;background:#E3E5EE}
+.btn-google{
+  width:100%;padding:12px;border-radius:8px;background:#fff;color:#1F1F1F;
+  border:1px solid #DADCE0;font-size:15px;font-weight:600;
+  display:flex;align-items:center;justify-content:center;gap:10px;
+}
+.btn-google:hover{background:#F7F8FA}
+.btn-google:disabled{opacity:.6;cursor:not-allowed}
 button:focus-visible,a:focus-visible{outline:2px solid var(--amber);outline-offset:3px}
 
 .err{
@@ -197,6 +206,12 @@ button:focus-visible,a:focus-visible{outline:2px solid var(--amber);outline-offs
     </div>
 
     <button class="btn-go" id="goBtn" onclick="doLogin()">دخول</button>
+
+    <div class="or-line"><span>أو</span></div>
+    <button class="btn-google" id="gBtn" onclick="doGoogle()">
+      <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg>
+      الدخول بحساب Google
+    </button>
   </div>
 </div>
 
@@ -246,6 +261,7 @@ button:focus-visible,a:focus-visible{outline:2px solid var(--amber);outline-offs
   </div>
 </div>
 
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js"></script>
 <script>
 /* ============================================================
    الإعداد الوحيد المطلوب منك:
@@ -260,6 +276,70 @@ var SESSION_KEY = 'sml_session';   // نفس المفتاح المستخدم ف�
 var LOGO = 'data:image/png;base64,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';
 document.getElementById('gateLogo').src = LOGO;
 document.getElementById('barLogo').src  = LOGO;
+
+/* ---------- الدخول بحساب Google (Supabase Auth) ----------
+   بعد موافقة Google يعود المستخدم لهذه الصفحة، فنحوّل جلسة Google إلى
+   جلسة البوابة المعتادة (sml_session) عبر app_login_google، ثم نغلق جلسة
+   Supabase Auth لأن الصفحات كلها تعمل بجلسة البوابة. */
+var sbAuth = null;
+function getSb(){
+  if(!sbAuth && window.supabase){
+    sbAuth = window.supabase.createClient(AUTH_URL, AUTH_KEY, {
+      auth: { flowType:'pkce', detectSessionInUrl:true, persistSession:true, storageKey:'sml_google_auth' }
+    });
+  }
+  return sbAuth;
+}
+function homeUrl(){ return location.href.split('#')[0].split('?')[0]; }
+
+function doGoogle(){
+  var sb = getSb();
+  if(!sb){ showErr('تعذّر تحميل الدخول بحساب Google. تحقق من الاتصال وأعد تحميل الصفحة.'); return; }
+  var b = document.getElementById('gBtn'); b.disabled = true;
+  sb.auth.signInWithOAuth({ provider:'google',
+    options:{ redirectTo: homeUrl(), queryParams:{ prompt:'select_account' } } })
+    .then(function(r){ if(r.error){ b.disabled = false; showErr(r.error.message); } });
+}
+
+function finishGoogle(){
+  var sb = getSb();
+  var q = new URLSearchParams(location.search + '&' + location.hash.replace(/^#/,''));
+  if(q.get('error_description')){
+    showErr('لم يكتمل الدخول بحساب Google: ' + q.get('error_description'));
+    history.replaceState(null,'',homeUrl());
+    return Promise.resolve(false);
+  }
+  if(!sb) return Promise.resolve(false);
+  var hadCode = q.has('code') || q.has('access_token');
+  // ننتظر حتى تُكمل المكتبة قراءة رمز العودة من الرابط
+  return sb.auth.getSession().then(function(res){
+    var sess = res && res.data && res.data.session;
+    if(!sess){
+      if(hadCode) showErr('تعذّر إكمال الدخول بحساب Google. حاول مرة أخرى.');
+      return false;
+    }
+    if(hadCode) history.replaceState(null,'',homeUrl());
+    var b = document.getElementById('gBtn'); b.disabled = true; b.lastChild.textContent = ' جارٍ التحقق…';
+    return fetch(AUTH_URL + '/rest/v1/rpc/app_login_google', {
+      method:'POST',
+      headers:{ 'apikey':AUTH_KEY, 'Authorization':'Bearer ' + sess.access_token, 'Content-Type':'application/json' },
+      body:'{}'
+    }).then(function(res){
+      if(!res.ok) throw new Error('تعذّر الاتصال بالخادم (' + res.status + ')');
+      return res.json();
+    }).then(function(r){
+      sb.auth.signOut({ scope:'local' })['catch'](function(){});
+      if(!r || !r.ok){ showErr((r && r.error) || 'هذا الحساب غير مضاف في النظام'); return false; }
+      try { localStorage.setItem(SESSION_KEY, r.token); } catch(e){}
+      enter({ name:r.name, role:r.role, username:r.username });
+      return true;
+    })['catch'](function(e){
+      sb.auth.signOut({ scope:'local' })['catch'](function(){});
+      showErr(e.message || 'تعذّر الدخول بحساب Google');
+      return false;
+    }).then(function(ok){ b.disabled = false; b.lastChild.textContent = ' الدخول بحساب Google'; return ok; });
+  });
+}
 
 function authRpc(fn, args){
   return fetch(AUTH_URL + '/rest/v1/rpc/' + fn, {
@@ -357,7 +437,10 @@ function doLogout(){
 (function restore(){
   var token = null;
   try { token = localStorage.getItem(SESSION_KEY); } catch(e){}
-  if(!token){ document.getElementById('user').focus(); return; }
+  if(!token){
+    finishGoogle().then(function(ok){ if(!ok) document.getElementById('user').focus(); });
+    return;
+  }
 
   authRpc('app_verify', { p_token: token })
     .then(function(r){

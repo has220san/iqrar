@@ -884,27 +884,31 @@ function viewStaff(V){
   V.innerHTML = '<div class="center muted">جارٍ التحميل…</div>';
   rpc('imp_staff_list').then(function(r){
     var siteChecks = ME.all_sites.filter(function(s){return s.active;}).map(function(s){ return '<label class="chk"><input type="checkbox" class="sSite" value="'+s.code+'"> '+esc(s.name)+'</label>'; }).join('');
-    V.innerHTML = '<div class="card"><h2>إضافة موظف أو تعديله</h2><p class="muted" style="margin-bottom:10px">اسم المستخدم هو نفس اسم الدخول في البوابة.</p>'
-      + '<div class="row"><div class="field grow"><label>اسم المستخدم</label><input id="sUser" class="mono" autocapitalize="off"></div><div class="field grow"><label>الاسم الظاهر</label><input id="sName"></div></div>'
+    V.innerHTML = '<div class="card"><h2>إضافة موظف أو تعديله</h2><p class="muted" style="margin-bottom:10px">اكتب بريد Gmail للموظف فيدخل بزر «الدخول بحساب Google» في البوابة، ولا يحتاج كلمة مرور. اسم المستخدم اختياري لموظف جديد (يُؤخذ من البريد)، ولموظف له حساب في البوابة اكتب اسم دخوله نفسه.</p>'
+      + '<div class="field"><label>بريد Gmail</label><input id="sEmail" type="email" class="mono" dir="ltr" autocapitalize="off" placeholder="name@gmail.com"></div>'
+      + '<div class="row"><div class="field grow"><label>اسم المستخدم</label><input id="sUser" class="mono" dir="ltr" autocapitalize="off" placeholder="اختياري"></div><div class="field grow"><label>الاسم الظاهر</label><input id="sName"></div></div>'
       + '<div class="field"><label>الدور</label><select id="sRole">'+Object.keys(ROLE_NAMES).map(function(k){ return '<option value="'+k+'">'+ROLE_NAMES[k]+'</option>'; }).join('')+'</select></div>'
       + '<div class="field"><label>المواقع المسموحة</label><div class="row">'+siteChecks+'</div><div class="hint">للحارس وموظف ذهبان. المدير يرى كل المواقع.</div></div>'
-      + '<label class="chk"><input type="checkbox" id="sActive" checked> فعّال</label>'
+      + '<label class="chk"><input type="checkbox" id="sActive" checked> فعّال</label><div class="hint">إلغاء «فعّال» يمنع الموظف من دخول النظام ولو بحساب Google.</div>'
       + '<button class="btn" id="sSave">حفظ</button><div id="sMsg"></div></div>'
-      + '<div class="card"><h2>الموظفون</h2><table class="t"><tr><th>المستخدم</th><th>الاسم</th><th>الدور</th><th>المواقع</th><th></th></tr>'
-      + r.map(function(s){ return '<tr style="'+(s.active?'':'opacity:.5')+'"><td class="mono">'+esc(s.username)+'</td><td>'+esc(s.display_name)+'</td><td>'+esc(ROLE_NAMES[s.role])+'</td><td>'
+      + '<div class="card"><h2>الموظفون</h2><table class="t"><tr><th>المستخدم</th><th>الاسم</th><th>بريد Google</th><th>الدور</th><th>المواقع</th><th></th></tr>'
+      + r.map(function(s){ return '<tr style="'+(s.active?'':'opacity:.5')+'"><td class="mono">'+esc(s.username)+'</td><td>'+esc(s.display_name)+'</td><td class="mono" dir="ltr">'+(s.google_email ? esc(s.google_email) : '<span class="muted">—</span>')+'</td><td>'+esc(ROLE_NAMES[s.role])+'</td><td>'
         + esc(s.sites.map(function(c){return SITES[c]||c;}).join('، '))+'</td><td><button class="btn ghost" data-u="'+esc(JSON.stringify(s))+'" onclick="editStaff(this)">تعديل</button></td></tr>'; }).join('')
       + '</table></div>';
     $('sSave').onclick = function(){
       var sites = Array.prototype.slice.call(document.querySelectorAll('.sSite:checked')).map(function(x){ return x.value; });
-      rpc('imp_staff_save', {p_username:$('sUser').value, p_name:$('sName').value, p_role:$('sRole').value, p_sites:sites, p_active:$('sActive').checked})
-        .then(function(){ toast('✓ تم الحفظ'); viewStaff(V); })
+      rpc('imp_staff_save_v2', {p_username:$('sUser').value, p_name:$('sName').value, p_role:$('sRole').value, p_sites:sites, p_active:$('sActive').checked, p_email:$('sEmail').value})
+        .then(function(r){
+          toast(r && r.created ? '✓ أُضيف ' + r.username + '. يدخل من البوابة بزر «الدخول بحساب Google»' : '✓ تم الحفظ', r && r.created ? 6000 : 2600);
+          viewStaff(V);
+        })
         .catch(function(e){ $('sMsg').innerHTML = '<div class="msg err">'+esc(e.message)+'</div>'; });
     };
   }).catch(function(e){ fail(V,e); });
 }
 function editStaff(btn){
   var s = JSON.parse(btn.getAttribute('data-u'));
-  $('sUser').value = s.username; $('sName').value = s.display_name; $('sRole').value = s.role; $('sActive').checked = s.active;
+  $('sUser').value = s.username; $('sEmail').value = s.google_email || ''; $('sName').value = s.display_name; $('sRole').value = s.role; $('sActive').checked = s.active;
   document.querySelectorAll('.sSite').forEach(function(x){ x.checked = s.sites.indexOf(x.value) >= 0; });
   window.scrollTo(0,0);
 }
