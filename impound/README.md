@@ -71,3 +71,24 @@
 - الصور التي بلا لوحة وفيها رقم إيواء معروف (مثل «السحب 76013») تُربط بملف تلك المركبة.
 - البقية تظهر في العرض `imp_archive_unmatched` للمراجعة.
 - نوع الوثيقة يُستنتج من الاسم: إطلاق، هوية، استمارة، مبايعة/عقد، سحب.
+
+## الدخول بحساب Google
+
+الموظف يضغط «الدخول بحساب Google» في البوابة (`home.html`) بدل اسم المستخدم وكلمة المرور.
+المدير يكتب بريد Gmail لكل موظف في شاشة «الموظفون»، ومن يدخل ببريد غير مضاف يُرفض،
+ومن أُلغي «فعّال» عنه يُرفض ولو بقي حساب Google معه. الدخول بكلمة المرور يبقى كما هو.
+
+بعد التحقق من Google تفتح الدالة `app_login_google` نفس جلسة البوابة المعتادة،
+فكل الصفحات (الإيواء والفواتير) تعمل دون تعديل. الملف `impound/sql/007_google_signin.sql`.
+
+خطوات التفعيل (مرة واحدة):
+
+1. **Google Cloud:** https://console.cloud.google.com ← مشروع جديد ← APIs & Services ←
+   OAuth consent screen (External، اسم التطبيق «أنظمة مؤسسة الصميل»، ثم Publish app) ←
+   Credentials ← Create credentials ← OAuth client ID ← Web application.
+   في **Authorized redirect URIs** أضف: `https://bneybvopomufbrsxvgde.supabase.co/auth/v1/callback`
+   وانسخ Client ID و Client secret.
+2. **Supabase ← Authentication ← Sign In / Providers ← Google:** فعّله والصق Client ID و Client secret ← Save.
+3. **Supabase ← Authentication ← URL Configuration ← Redirect URLs:** أضف رابط صفحة البوابة `home.html` كما يفتح في المتصفح.
+4. **SQL Editor:** نفّذ `007_google_signin.sql`، ثم السطر الأخير المعلّق فيه ببريدك واسم دخولك.
+5. **الموظفون:** من شاشة «الموظفون» اكتب بريد Gmail لكل موظف. الموظف الجديد يكفي بريده، ويُنشأ له حساب يرى الإيواء فقط.
