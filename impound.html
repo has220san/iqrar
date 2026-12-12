@@ -124,6 +124,16 @@ table.t th{color:var(--muted);font-weight:700;font-size:12.5px}
 .toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:var(--deep);color:#fff;padding:10px 18px;border-radius:10px;z-index:60;font-size:14px;display:none;max-width:92vw}
 .toast.on{display:block}
 .center{text-align:center;padding:40px 10px}
+.tag.rel-awaiting_payment{background:var(--amber-soft);color:var(--amber)}
+.tag.rel-paid{background:var(--ok-soft);color:var(--ok)}
+.tag.rel-exit_issued{background:#E7E7FB;color:var(--navy)}
+.tag.rel-cancelled{background:#eee;color:#666}
+.amt{font-family:'Cairo',sans-serif;font-weight:900;font-size:20px}
+.amt.big{font-size:40px;line-height:1.2}
+.relbox{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-top:8px}
+.doc hr{border:0;border-top:1px solid var(--line);margin:10px 0}
+.doc .code{font-size:42px;letter-spacing:8px;font-weight:700}
+@media print{.top,nav.tabs,.noprint,.toast{display:none!important}body{background:#fff}main{padding:0}.card{border:0}}
 details summary{cursor:pointer;font-weight:700;margin:6px 0}
 </style>
 </head>
@@ -149,6 +159,9 @@ var API_URL = 'https://bneybvopomufbrsxvgde.supabase.co';
 var API_KEY = 'sb_publishable_pZG6Rhxqo48NiquYHwcVxA_MZccyJud';
 var SESSION_KEY = 'sml_session';           // نفس جلسة البوابة
 var FILES_FN = API_URL + '/functions/v1/impound-files';
+// نظام فواتير النقليات (Apps Script): فاتورة الإيواء تصدر منه برقم NQ.
+// اتركه فارغاً لاستخدام الترقيم الداخلي IMP بدلاً منه.
+var NQ_URL = 'https://script.google.com/macros/s/AKfycbzyvuj26eMQU3K2SwfUXJvAlXWohRQjJ_SX_lyiCBo7kzWwtgctqG_i2nl0EEBQrf5K/exec';
 var MAX_PHOTO_BYTES = 300 * 1024;
 var GPS_MAX_M = 10;
 
@@ -392,6 +405,8 @@ function tabs(){
   var t = [['#dash','المتابعة']];
   if(can('guard','dhahban')) t.push(['#new','إيواء جديد'], ['#incoming','قادمة إليك']);
   if(can('data_entry')) t.push(['#review','المراجعة']);
+  if(can('reception')) t.push(['#release','الإطلاق']);
+  if(can('accountant')) t.push(['#cashier','الصندوق']);
   t.push(['#list','المركبات'], ['#drivers','السائقون']);
   if(can('accountant')) t.push(['#accounts','حسابات السائقين']);
   if(can()) t.push(['#staff','الموظفون']);
@@ -407,6 +422,7 @@ function route(){
   var V = $('view'); window.scrollTo(0,0);
   var r = {'#dash':viewDash,'#new':viewIntake,'#incoming':viewIncoming,'#review':viewReview,'#list':viewList,
            '#v':viewVehicle,'#drivers':viewDrivers,'#staff':viewStaff,'#outbox':viewOutbox,
+           '#release':viewReleaseQueue,'#cashier':viewCashier,'#print':viewPrint,
            '#accounts':viewAccounts,'#acct':viewAcct,'#daNew':viewDaNew}[p[0].split('?')[0]] || viewDash;
   if(ME.role === 'driver' && r !== viewAcct && r !== viewDaNew && r !== viewOutbox) r = viewAcct;
   r(V, p.slice(1));
@@ -680,6 +696,7 @@ function renderVehicle(V, v){
     + kv('الضابط الموقّع', v.officer_name) + kv('من أين أتت', v.source_place) + kv('السائق', v.driver && v.driver.name)
     + kv('سجّلها', v.created_by) + kv('راجعها', v.reviewed_by ? v.reviewed_by + ' — ' + fmtDT(v.reviewed_at) : '') + '</dl>';
   h += '</div></div>';
+  if(can('reception','accountant') && v.site !== 'archive') h += '<div class="card" id="relCard"><h3>الإطلاق</h3><div class="muted">جارٍ التحميل…</div></div>';
 
   if(v.legacy_notes && Object.keys(v.legacy_notes).length){
     h += '<div class="card"><h3>بيانات من سجل الإكسل السابق (صف '+v.legacy_row+')</h3><dl class="kv">'
@@ -714,12 +731,17 @@ function renderVehicle(V, v){
   if(canEdit) bindEdit(v);
   if($('addBel')) $('addBel').onclick = function(){ addBelongings(v); };
   if($('trOpen')) $('trOpen').onclick = function(){ openTransfer(v); };
+  if($('relCard')) releaseCard(v);
 }
 function kv(k, val, mono){ return (val === null || val === undefined || val === '') ? '' : '<dt>'+esc(k)+'</dt><dd'+(mono?' class="mono"':'')+'>'+esc(val)+'</dd>'; }
-function auditLabel(a){ return {intake:'تسجيل دخول',review:'مراجعة وحفظ',edit:'تعديل',belongings:'صور مقتنيات',transfer_send:'إرسال للنقل',transfer_receive:'استلام بعد النقل'}[a] || a; }
+function auditLabel(a){ return {intake:'تسجيل دخول',review:'مراجعة وحفظ',edit:'تعديل',belongings:'صور مقتنيات',transfer_send:'إرسال للنقل',transfer_receive:'استلام بعد النقل',
+  release_request:'إرسال المبلغ للصندوق',release_cancel:'إلغاء طلب الإطلاق',payment:'سداد في الصندوق',exit_order:'أمر خروج'}[a] || a; }
 function auditText(a){
   if(a.action==='review' || a.action==='edit'){ var c=a.changes||{}; return Object.keys(c).filter(function(k){return k!=='status';}).map(function(k){ return k+': '+(c[k][0]===null||c[k][0]===''?'—':c[k][0])+' ← '+(c[k][1]===null||c[k][1]===''?'—':c[k][1]); }).join(' | '); }
   if(a.action==='transfer_send') return SITES[a.changes.from]+' → '+SITES[a.changes.to];
+  if(a.action==='release_request') return money(a.changes.amount)+' ر.س'+(a.changes.customer?' — '+a.changes.customer:'');
+  if(a.action==='release_cancel') return a.changes.reason||'';
+  if(a.action==='payment') return 'فاتورة '+(a.changes.nq_invoice_no || 'IMP-'+String(a.changes.invoice_no).padStart(6,'0'))+' — '+money(a.changes.amount)+' ر.س — '+(PAY[a.changes.method]||'');
   return '';
 }
 
@@ -858,6 +880,224 @@ function viewReview(V, p){
   V.innerHTML = '<div class="center muted">جارٍ التحميل…</div>';
   rpc('imp_list', {p_status:1, p_limit:200}).then(function(r){
     V.innerHTML = '<div class="card"><h2>بانتظار المراجعة ('+r.length+')</h2><p class="muted" style="margin-bottom:8px">افتح الملف، طابق البيانات مع الصور، ثم احفظ.</p>' + vehicleList(r, 'لا توجد مركبات بانتظار المراجعة ✓') + '</div>';
+  }).catch(function(e){ fail(V,e); });
+}
+
+/* ================= الإطلاق: الاستقبال ← الصندوق ← أمر الخروج ================= */
+var PAY = {cash:'نقداً',card:'شبكة (مدى)',transfer:'تحويل بنكي'};
+var REL_STATE = {awaiting_payment:'بانتظار السداد في الصندوق',paid:'تم السداد',exit_issued:'صدر أمر الخروج',cancelled:'ملغى'};
+var ORG = {name:'مؤسسة الصميل', cr:'7054855890'};
+var REFRESH_MS = 15000;
+function relTag(st){ return '<span class="tag rel-'+st+'">'+esc(REL_STATE[st]||st)+'</span>'; }
+function vehName(v){ return v.plate || (v.vin ? 'هيكل ' + v.vin : 'ملف #' + v.id); }
+/* تحديث تلقائي للشاشة ما دامت مفتوحة */
+function autoRefresh(fn){
+  var h = setInterval(function(){ if(!document.hidden) fn(); }, REFRESH_MS);
+  var prev = window._leave;
+  window._leave = function(){ clearInterval(h); if(prev) prev(); };
+}
+function waPhone(p){ p = String(p||'').replace(/\D/g,''); if(/^05\d{8}$/.test(p)) return '966'+p.slice(1); if(/^5\d{8}$/.test(p)) return '966'+p; return p; }
+
+/* ---- بطاقة الإطلاق في ملف المركبة ---- */
+function releaseCard(v){
+  var box = $('relCard');
+  function load(){
+    return rpc('imp_release_get', {p_vehicle:v.id}).then(function(list){
+      if(!$('relCard')) return;
+      var cur = list.filter(function(r){ return r.state !== 'cancelled'; })[0];
+      var old = list.filter(function(r){ return r !== cur; });
+      var h = '<h3>الإطلاق</h3>';
+      if(cur) h += releaseBlock(cur, true);
+      else if(can('reception') && [1,2].indexOf(v.status) >= 0) h += requestForm(v);
+      else if(!cur) h += '<div class="muted">'+(v.status===3?'المركبة في النقل، يُطلب الإطلاق بعد استلامها.':'لا يوجد طلب إطلاق.')+'</div>';
+      if(old.length) h += '<details style="margin-top:10px"><summary>طلبات سابقة ('+old.length+')</summary>'+old.map(function(r){ return releaseBlock(r, false); }).join('')+'</details>';
+      box.innerHTML = h;
+      bindRelease(v, cur, load);
+    });
+  }
+  load().catch(function(e){ box.innerHTML = '<h3>الإطلاق</h3><div class="msg err">'+esc(e.message)+'</div>'; });
+  autoRefresh(function(){
+    var el = box.querySelector('[data-state]');
+    if(document.body.contains(box) && el && el.getAttribute('data-state') === 'awaiting_payment') load().catch(function(){});
+  });
+}
+function requestForm(v){
+  return '<p class="muted" style="margin-bottom:10px">بعد الاتفاق مع العميل اكتب المبلغ وأرسله للصندوق، ثم وجّه العميل للصندوق للسداد. أيام الإيواء حتى اليوم: <b class="mono">'+days(v.entry_at)+'</b></p>'
+    + '<div class="row"><div class="field grow"><label>المبلغ المتفق عليه (ر.س)</label><input id="rAmt" class="mono" inputmode="decimal" style="font-size:20px"></div></div>'
+    + '<div class="row"><div class="field grow"><label>اسم العميل</label><input id="rName"></div><div class="field grow"><label>جوال العميل</label><input id="rPhone" class="mono" inputmode="tel" placeholder="05xxxxxxxx"></div></div>'
+    + '<div class="field"><label>ملاحظة للصندوق (اختياري)</label><input id="rNote"></div>'
+    + '<div id="rMsg"></div><button class="btn big" id="rSend">إرسال المبلغ إلى الصندوق</button>';
+}
+function releaseBlock(r, current){
+  var h = '<div class="relbox" '+(current?'data-state="'+r.state+'"':'')+'>'
+    + '<div class="row"><div class="grow"><span class="amt mono">'+money(r.amount)+'</span> <span class="muted">ر.س</span></div>'+relTag(r.state)+'</div>'
+    + '<dl class="kv" style="margin-top:6px">'
+    + kv('الاستقبال', r.requested_name + ' — ' + fmtDT(r.requested_at))
+    + kv('العميل', [r.customer_name, r.customer_phone].filter(Boolean).join(' — '))
+    + kv('ملاحظة', r.note)
+    + (r.invoice_no ? kv('الفاتورة', r.invoice_label, true) + kv('القبض', (r.paid_name||'') + ' — ' + (PAY[r.pay_method]||'') + ' — ' + fmtDT(r.paid_at)) + kv('ملاحظة الصندوق', r.pay_note) : '')
+    + (r.exit_code ? kv('رمز الخروج', r.exit_code, true) + kv('صالح حتى', fmtDT(r.exit_expires_at)) : '')
+    + (r.state==='cancelled' ? kv('أُلغي', (r.cancelled_by||'') + ' — ' + fmtDT(r.cancelled_at)) + kv('السبب', r.cancel_reason) : '')
+    + '</dl>';
+  if(current){
+    if(r.state === 'awaiting_payment'){
+      h += '<div class="msg warn" style="margin-top:8px">⏳ وجّه العميل إلى الصندوق للسداد. تتحدث هذه الشاشة تلقائياً عند السداد.</div>';
+      if(can('accountant')) h += '<a class="btn ok" href="#cashier/'+r.id+'">القبض في الصندوق</a> ';
+      if(can('reception','accountant')) h += '<button class="btn ghost" id="rCancel" data-id="'+r.id+'">'+(ME.role==='accountant'?'إرجاع للاستقبال':'إلغاء الطلب')+'</button>';
+    } else if(r.state === 'paid'){
+      h += '<div class="msg ok" style="margin-top:8px">✓ سدّد العميل المبلغ في الصندوق — فاتورة <b class="mono">'+esc(r.invoice_label)+'</b></div>';
+      if(can('reception')) h += '<button class="btn ok big" id="rExit" data-id="'+r.id+'">إصدار أمر الخروج</button>';
+      h += ' <a class="btn ghost" href="#print/'+r.vehicle_id+'/'+r.id+'/inv">الفاتورة</a>';
+    } else if(r.state === 'exit_issued'){
+      h += '<div class="row" style="margin-top:8px"><a class="btn" href="#print/'+r.vehicle_id+'/'+r.id+'/exit">أمر الخروج</a><a class="btn ghost" href="#print/'+r.vehicle_id+'/'+r.id+'/inv">الفاتورة</a></div>';
+    }
+  }
+  return h + '</div>';
+}
+function bindRelease(v, cur, reload){
+  if($('rSend')) $('rSend').onclick = function(){
+    var amt = parseFloat(String($('rAmt').value).replace(/[٠-٩]/g, function(d){ return '٠١٢٣٤٥٦٧٨٩'.indexOf(d); }).replace(',', '.'));
+    if(!(amt > 0)){ $('rMsg').innerHTML = '<div class="msg err">اكتب المبلغ المتفق عليه</div>'; return; }
+    if(!window.confirm('إرسال '+money(amt)+' ر.س إلى الصندوق؟')) return;
+    this.disabled = true;
+    rpc('imp_release_request', {p_vehicle:v.id, p_amount:amt, p_customer_name:$('rName').value, p_customer_phone:$('rPhone').value, p_note:$('rNote').value})
+      .then(function(){ toast('✓ أُرسل المبلغ إلى الصندوق'); return reload(); })
+      .catch(function(e){ $('rSend').disabled = false; $('rMsg').innerHTML = '<div class="msg err">'+esc(e.message)+'</div>'; });
+  };
+  if($('rCancel')) $('rCancel').onclick = function(){
+    var why = window.prompt(ME.role==='accountant' ? 'سبب الإرجاع للاستقبال:' : 'سبب الإلغاء:'); if(!why) return;
+    rpc('imp_release_cancel', {p_release:+this.getAttribute('data-id'), p_reason:why}).then(function(){ toast('تم'); go(location.hash); }).catch(function(e){ toast(e.message, 4000); });
+  };
+  if($('rExit')) $('rExit').onclick = function(){
+    var id = +this.getAttribute('data-id'); this.disabled = true;
+    rpc('imp_release_exit', {p_release:id}).then(function(){ go('#print/'+v.id+'/'+id+'/exit'); })
+      .catch(function(e){ toast(e.message, 4000); $('rExit').disabled = false; });
+  };
+}
+
+/* ---- شاشة الإطلاق (الاستقبال) ---- */
+function viewReleaseQueue(V){
+  function load(){
+    return rpc('imp_release_queue', {p_view:'reception'}).then(function(q){
+      var paid = q.open.filter(function(r){ return r.state==='paid'; }), wait = q.open.filter(function(r){ return r.state!=='paid'; });
+      V.innerHTML = '<div class="card"><h2>استعلام عن مركبة</h2><div class="row"><input class="grow" id="q" style="border:1px solid var(--line);border-radius:9px;padding:10px 12px;font-size:16px" placeholder="رقم اللوحة أو رقم الإيواء أو رقم الهيكل" onkeydown="if(event.key===\'Enter\')doSearch()"><button class="btn" onclick="doSearch()">بحث</button></div><div id="res"></div></div>'
+        + '<div class="card"><h2>سدّدوا — أصدر أمر الخروج ('+paid.length+')</h2>' + relList(paid, 'لا يوجد') + '</div>'
+        + '<div class="card"><h2>بانتظار السداد في الصندوق ('+wait.length+')</h2>' + relList(wait, 'لا يوجد') + '</div>'
+        + '<div class="card"><h2>أوامر الخروج اليوم ('+q.done.length+')</h2>' + relList(q.done, 'لا يوجد') + '</div>'
+        + '<p class="muted center" style="padding:4px">تتحدث القائمة تلقائياً</p>';
+      var tb = $('tab_release'); if(tb && paid.length) tb.innerHTML = 'الإطلاق<span class="badge mono">'+paid.length+'</span>';
+    });
+  }
+  V.innerHTML = '<div class="center muted">جارٍ التحميل…</div>';
+  load().catch(function(e){ fail(V,e); });
+  autoRefresh(function(){ if(!($('q') && $('q').value)) load().catch(function(){}); });
+}
+function relList(rows, empty, href){
+  if(!rows.length) return '<div class="muted">'+empty+'</div>';
+  return '<ul class="list">' + rows.map(function(r){
+    var link = href ? href(r) : '#v/'+r.vehicle_id;
+    return '<li onclick="go(\''+link+'\')"><div class="grow"><div class="t">'+esc(vehName(r.vehicle))+' '+relTag(r.state)+'</div>'
+      + '<div class="s">'+esc(r.vehicle.site_name)+(r.vehicle.impound_no?' — إيواء <span class="mono">'+esc(r.vehicle.impound_no)+'</span>':'')
+      + ' — '+esc(r.customer_name||'')+' — الاستقبال: '+esc(r.requested_name)+' '+fmtDT(r.requested_at)
+      + (r.invoice_label ? ' — <span class="mono">'+esc(r.invoice_label)+'</span>' : '') + '</div></div>'
+      + '<span class="amt mono">'+money(r.amount)+'</span></li>';
+  }).join('') + '</ul>';
+}
+
+/* ---- شاشة الصندوق (أمين الصندوق) ---- */
+function viewCashier(V, p){
+  var sel = parseInt(p[0]||'0', 10);
+  function load(){
+    return rpc('imp_release_queue', {p_view:'cashier'}).then(function(q){
+      var r = sel && q.waiting.filter(function(x){ return x.id===sel; })[0];
+      if(sel && !r){ go('#cashier'); return; }
+      if(r){ V.innerHTML = payForm(r); bindPay(r); return; }
+      V.innerHTML = '<div class="card"><h2>بانتظار السداد ('+q.waiting.length+')</h2><p class="muted" style="margin-bottom:8px">المبلغ يحدده الاستقبال بالاتفاق مع العميل. اضغط على الطلب للقبض وإصدار الفاتورة.</p>'
+        + relList(q.waiting, 'لا يوجد عملاء بانتظار السداد', function(x){ return '#cashier/'+x.id; }) + '</div>'
+        + '<div class="card"><div class="row"><h2 class="grow">سُدّد اليوم ('+q.done.length+')</h2><div>المجموع: <b class="mono">'+money(q.total_today)+'</b> ر.س</div></div>'
+        + relList(q.done, 'لا يوجد', function(x){ return '#print/'+x.vehicle_id+'/'+x.id+'/inv'; }) + '</div>'
+        + '<p class="muted center" style="padding:4px">تتحدث القائمة تلقائياً</p>';
+      var tb = $('tab_cashier'); if(tb && q.waiting.length) tb.innerHTML = 'الصندوق<span class="badge mono">'+q.waiting.length+'</span>';
+    });
+  }
+  V.innerHTML = '<div class="center muted">جارٍ التحميل…</div>';
+  load().catch(function(e){ fail(V,e); });
+  if(!sel) autoRefresh(function(){ load().catch(function(){}); });
+}
+function payForm(r){
+  var v = r.vehicle;
+  return '<div class="card"><a href="#cashier" class="muted">→ رجوع للقائمة</a><h2 style="margin-top:6px">القبض وإصدار الفاتورة</h2>'
+    + '<div class="center" style="padding:10px"><div class="muted">المبلغ المطلوب</div><div class="amt big mono">'+money(r.amount)+'</div><div class="muted">ريال سعودي</div></div>'
+    + '<dl class="kv">' + kv('المركبة', vehName(v) + (v.make_model?' — '+v.make_model:'') + (v.color?' — '+v.color:''))
+    + kv('رقم الإيواء', v.impound_no, true) + kv('الموقع', v.site_name) + kv('أيام الإيواء', v.days)
+    + kv('العميل', [r.customer_name, r.customer_phone].filter(Boolean).join(' — '))
+    + kv('من الاستقبال', r.requested_name + ' — ' + fmtDT(r.requested_at)) + kv('ملاحظة الاستقبال', r.note) + '</dl>'
+    + '<div class="field" style="margin-top:12px"><label>طريقة الدفع</label><select id="pMethod"><option value="">— اختر —</option>'
+    + Object.keys(PAY).map(function(k){ return '<option value="'+k+'">'+PAY[k]+'</option>'; }).join('') + '</select></div>'
+    + '<div class="field"><label>ملاحظة (اختياري)</label><input id="pNote" placeholder="مثلاً رقم إيصال الشبكة"></div>'
+    + '<div id="pMsg"></div><button class="btn ok big" id="pPay">✓ تم القبض — إصدار الفاتورة</button>'
+    + '<div style="margin-top:10px"><button class="btn ghost" id="rCancel" data-id="'+r.id+'">العميل يعترض على المبلغ — إرجاع للاستقبال</button> <a class="btn ghost" href="#v/'+v.id+'">ملف المركبة</a></div></div>';
+}
+function bindPay(r){
+  $('pPay').onclick = function(){
+    var m = $('pMethod').value;
+    if(!m){ $('pMsg').innerHTML = '<div class="msg err">اختر طريقة الدفع</div>'; return; }
+    if(!window.confirm('تأكيد قبض '+money(r.amount)+' ر.س '+PAY[m]+'؟')) return;
+    this.disabled = true;
+    payRelease(r.id, m, $('pNote').value)
+      .then(function(x){ toast('✓ صدرت الفاتورة '+x.invoice_label); go('#print/'+r.vehicle_id+'/'+r.id+'/inv'); })
+      .catch(function(e){ $('pPay').disabled = false; $('pMsg').innerHTML = '<div class="msg err">'+esc(e.message)+'</div>'; });
+  };
+  $('rCancel').onclick = function(){
+    var why = window.prompt('سبب الإرجاع للاستقبال:'); if(!why) return;
+    rpc('imp_release_cancel', {p_release:r.id, p_reason:why}).then(function(){ toast('أُرجع الطلب للاستقبال'); go('#cashier'); }).catch(function(e){ toast(e.message, 4000); });
+  };
+}
+
+// القبض: عبر نظام فواتير النقليات (رقم NQ) إن كان مفعّلاً، وإلا مباشرة (رقم IMP)
+function payRelease(id, method, note){
+  if(!NQ_URL) return rpc('imp_release_pay', {p_release:id, p_method:method, p_note:note});
+  // نص عادي بلا ترويسات إضافية حتى لا يحتاج المتصفح طلب CORS مسبقاً
+  return fetch(NQ_URL, {method:'POST', body: JSON.stringify({action:'impound_invoice', token:token, release:id, method:method, note:note})})
+    .catch(function(){ var x=new Error('تعذّر الوصول لنظام الفواتير. تحقق من الشبكة وأعد المحاولة'); x.net=true; throw x; })
+    .then(function(res){ return res.text(); })
+    .then(function(t){
+      var j=null; try{ j=JSON.parse(t); }catch(e){}
+      if(!j) throw new Error('نظام الفواتير لم يُحدَّث لاستقبال فواتير الإيواء بعد. راجع المدير');
+      if(!j.ok){ if(/SESSION_EXPIRED|انتهت الجلسة/.test(j.error||'')) showLogin(); throw new Error(friendly(j.error||'تعذّر إصدار الفاتورة')); }
+      return j.release;
+    });
+}
+
+/* ---- الفاتورة وأمر الخروج (للطباعة أو الواتساب) ---- */
+function viewPrint(V, p){
+  var vid = parseInt(p[0],10), rid = parseInt(p[1],10), kind = p[2] === 'exit' ? 'exit' : 'inv';
+  V.innerHTML = '<div class="center muted">جارٍ التحميل…</div>';
+  rpc('imp_release_get', {p_vehicle:vid}).then(function(list){
+    var r = list.filter(function(x){ return x.id === rid; })[0];
+    if(!r || !r.invoice_no || (kind==='exit' && !r.exit_code)) throw new Error('المستند غير متوفر');
+    var v = r.vehicle, isExit = kind === 'exit';
+    var doc = '<div class="doc"><div class="row"><div class="grow"><h2 style="margin:0">'+esc(ORG.name)+'</h2><div class="muted">سجل تجاري <span class="mono">'+ORG.cr+'</span></div></div>'
+      + '<div style="text-align:left"><b>'+(isExit?'أمر خروج مركبة':'فاتورة إيواء')+'</b><div class="mono">'+esc(r.invoice_label)+'</div></div></div><hr>'
+      + (isExit ? '<div class="center" style="padding:6px"><div class="muted">رمز الخروج</div><div class="code mono">'+esc(r.exit_code)+'</div>'
+          + '<div class="muted">صالح حتى '+fmtDT(r.exit_expires_at)+(r.exit_valid?'':' — <b style="color:var(--danger)">منتهٍ</b>')+'</div></div><hr>' : '')
+      + '<dl class="kv">' + kv('المركبة', vehName(v)) + kv('النوع واللون', [v.make_model, v.color].filter(Boolean).join(' — '))
+      + kv('رقم الهيكل', v.vin, true) + kv('رقم الإيواء', v.impound_no, true) + kv('الموقع', v.site_name)
+      + kv('تاريخ الدخول', fmtDate(v.entry_at)) + kv('العميل', r.customer_name) + kv('الجوال', r.customer_phone, true) + '</dl><hr>'
+      + (isExit ? '<dl class="kv">' + kv('الفاتورة', r.invoice_label, true) + kv('السداد', 'مسددة — ' + fmtDT(r.paid_at)) + kv('أصدره', (r.exit_name||'') + ' — ' + fmtDT(r.exit_issued_at)) + '</dl>'
+               : '<table class="t"><tr><th>البند</th><th>المبلغ (ر.س)</th></tr><tr><td>أجور إيواء</td><td class="mono">'+money(r.amount)+'</td></tr>'
+                 + '<tr><th>الإجمالي</th><th class="mono">'+money(r.amount)+'</th></tr></table>'
+                 + '<dl class="kv" style="margin-top:8px">' + kv('طريقة الدفع', PAY[r.pay_method]) + kv('التاريخ', fmtDT(r.paid_at)) + kv('أمين الصندوق', r.paid_name) + '</dl>'
+                 + '<p class="muted" style="margin-top:6px">المؤسسة غير مسجلة في ضريبة القيمة المضافة.</p>')
+      + '</div>';
+    var msg = isExit
+      ? ORG.name+'\nأمر خروج مركبة '+vehName(v)+'\nرمز الخروج: '+r.exit_code+'\nالموقع: '+v.site_name+'\nصالح حتى: '+fmtDT(r.exit_expires_at)+'\nالفاتورة: '+r.invoice_label
+      : ORG.name+'\nفاتورة إيواء '+r.invoice_label+'\nالمركبة: '+vehName(v)+'\nالمبلغ: '+money(r.amount)+' ر.س — مسددة';
+    var wa = 'https://wa.me/'+waPhone(r.customer_phone)+'?text='+encodeURIComponent(msg);
+    V.innerHTML = '<div class="row noprint" style="margin-bottom:10px"><a class="btn ghost" href="#v/'+v.id+'">→ ملف المركبة</a><span class="grow"></span>'
+      + '<a class="btn ok" target="_blank" rel="noopener" href="'+esc(wa)+'">إرسال واتساب</a><button class="btn" onclick="window.print()">طباعة</button></div>'
+      + '<div class="card">' + doc + '</div>'
+      + (isExit && !r.customer_phone ? '<p class="muted noprint">العميل بلا جوال: اكتب له رمز الخروج على ورقة، والحارس يبحث برقم اللوحة أو الرمز.</p>' : '');
   }).catch(function(e){ fail(V,e); });
 }
 
