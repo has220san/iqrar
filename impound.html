@@ -159,6 +159,9 @@ var API_URL = 'https://bneybvopomufbrsxvgde.supabase.co';
 var API_KEY = 'sb_publishable_pZG6Rhxqo48NiquYHwcVxA_MZccyJud';
 var SESSION_KEY = 'sml_session';           // نفس جلسة البوابة
 var FILES_FN = API_URL + '/functions/v1/impound-files';
+// نظام فواتير النقليات (Apps Script): فاتورة الإيواء تصدر منه برقم NQ.
+// اتركه فارغاً لاستخدام الترقيم الداخلي IMP بدلاً منه.
+var NQ_URL = 'https://script.google.com/macros/s/AKfycbzyvuj26eMQU3K2SwfUXJvAlXWohRQjJ_SX_lyiCBo7kzWwtgctqG_i2nl0EEBQrf5K/exec';
 var MAX_PHOTO_BYTES = 300 * 1024;
 var GPS_MAX_M = 10;
 
@@ -733,7 +736,7 @@ function auditText(a){
   if(a.action==='transfer_send') return SITES[a.changes.from]+' → '+SITES[a.changes.to];
   if(a.action==='release_request') return money(a.changes.amount)+' ر.س'+(a.changes.customer?' — '+a.changes.customer:'');
   if(a.action==='release_cancel') return a.changes.reason||'';
-  if(a.action==='payment') return 'فاتورة IMP-'+String(a.changes.invoice_no).padStart(6,'0')+' — '+money(a.changes.amount)+' ر.س — '+(PAY[a.changes.method]||'');
+  if(a.action==='payment') return 'فاتورة '+(a.changes.nq_invoice_no || 'IMP-'+String(a.changes.invoice_no).padStart(6,'0'))+' — '+money(a.changes.amount)+' ر.س — '+(PAY[a.changes.method]||'');
   return '';
 }
 
@@ -1037,7 +1040,7 @@ function bindPay(r){
     if(!m){ $('pMsg').innerHTML = '<div class="msg err">اختر طريقة الدفع</div>'; return; }
     if(!window.confirm('تأكيد قبض '+money(r.amount)+' ر.س '+PAY[m]+'؟')) return;
     this.disabled = true;
-    rpc('imp_release_pay', {p_release:r.id, p_method:m, p_note:$('pNote').value})
+    payRelease(r.id, m, $('pNote').value)
       .then(function(x){ toast('✓ صدرت الفاتورة '+x.invoice_label); go('#print/'+r.vehicle_id+'/'+r.id+'/inv'); })
       .catch(function(e){ $('pPay').disabled = false; $('pMsg').innerHTML = '<div class="msg err">'+esc(e.message)+'</div>'; });
   };
@@ -1045,6 +1048,21 @@ function bindPay(r){
     var why = window.prompt('سبب الإرجاع للاستقبال:'); if(!why) return;
     rpc('imp_release_cancel', {p_release:r.id, p_reason:why}).then(function(){ toast('أُرجع الطلب للاستقبال'); go('#cashier'); }).catch(function(e){ toast(e.message, 4000); });
   };
+}
+
+// القبض: عبر نظام فواتير النقليات (رقم NQ) إن كان مفعّلاً، وإلا مباشرة (رقم IMP)
+function payRelease(id, method, note){
+  if(!NQ_URL) return rpc('imp_release_pay', {p_release:id, p_method:method, p_note:note});
+  // نص عادي بلا ترويسات إضافية حتى لا يحتاج المتصفح طلب CORS مسبقاً
+  return fetch(NQ_URL, {method:'POST', body: JSON.stringify({action:'impound_invoice', token:token, release:id, method:method, note:note})})
+    .catch(function(){ var x=new Error('تعذّر الوصول لنظام الفواتير. تحقق من الشبكة وأعد المحاولة'); x.net=true; throw x; })
+    .then(function(res){ return res.text(); })
+    .then(function(t){
+      var j=null; try{ j=JSON.parse(t); }catch(e){}
+      if(!j) throw new Error('نظام الفواتير لم يُحدَّث لاستقبال فواتير الإيواء بعد. راجع المدير');
+      if(!j.ok){ if(/SESSION_EXPIRED|انتهت الجلسة/.test(j.error||'')) showLogin(); throw new Error(friendly(j.error||'تعذّر إصدار الفاتورة')); }
+      return j.release;
+    });
 }
 
 /* ---- الفاتورة وأمر الخروج (للطباعة أو الواتساب) ---- */
