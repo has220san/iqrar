@@ -20,14 +20,16 @@ select p.plate, p.plate_key, 'archive', 7, p.first_at, p.last_at, 'drive-archive
 from plates p
 where not exists (select 1 from public.imp_vehicles v where v.plate_key = p.plate_key and v.site = 'archive');
 
+-- (قد يكون للوحة أكثر من ملف أرشيف بعد استيراد أرشيف الإكسل: تُربط الصورة بأحدثها فقط)
 insert into public.imp_photos(vehicle_id, kind, path, drive_id, doc_type, source_name, note, created_at)
-select v.id, 'archive', 'drive:' || f.file_id, f.file_id, public.imp_doc_type(f.name || ' ' || coalesce(f.folder_path,'')),
+select distinct on (f.file_id) v.id, 'archive', 'drive:' || f.file_id, f.file_id, public.imp_doc_type(f.name || ' ' || coalesce(f.folder_path,'')),
        f.name, coalesce(f.folder_path,''), coalesce(nullif(f.created,'')::timestamptz, now())
 from public.imp_archive_files f
 join public.imp_vehicles v on v.site = 'archive'
   and v.plate_key = public.imp_norm_plate(public.imp_plate_from_name(f.name))
 where public.imp_plate_from_name(f.name) <> ''
-  and not exists (select 1 from public.imp_photos ph where ph.drive_id = f.file_id);
+  and not exists (select 1 from public.imp_photos ph where ph.drive_id = f.file_id)
+order by f.file_id, v.exit_at desc nulls last, v.id desc;
 
 -- صور بلا لوحة في اسمها لكن فيها رقم إيواء معروف (مثل «السحب 76013») تُربط بملف تلك المركبة
 insert into public.imp_photos(vehicle_id, kind, path, drive_id, doc_type, source_name, note, created_at)
