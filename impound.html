@@ -135,6 +135,24 @@ table.t th{color:var(--muted);font-weight:700;font-size:12.5px}
 .doc .code{font-size:42px;letter-spacing:8px;font-weight:700}
 @media print{.top,nav.tabs,.noprint,.toast{display:none!important}body{background:#fff}main{padding:0}.card{border:0}}
 details summary{cursor:pointer;font-weight:700;margin:6px 0}
+.tag.vissued{background:var(--amber-soft);color:var(--amber)}
+.tag.vpaid{background:var(--danger-soft);color:var(--danger)}
+.tag.vreceived{background:var(--ok-soft);color:var(--ok)}
+.tag.vcancelled{background:#eee;color:#666;text-decoration:line-through}
+.amountBox{display:flex;gap:10px;align-items:baseline;justify-content:center;border:2px solid var(--deep);border-radius:10px;padding:8px 14px;margin:0 auto 6px;width:max-content;max-width:100%}
+.amountBox b{font-size:26px}
+.voucher.void{background:repeating-linear-gradient(-45deg,#fff,#fff 18px,#f6f6f6 18px,#f6f6f6 36px)}
+.printonly{display:none}
+.signs{grid-template-columns:repeat(3,1fr);gap:20px;margin-top:50px;text-align:center}
+.signs div{border-top:1px solid var(--ink);padding-top:6px}
+@media print{
+  .top,nav.tabs,.noprint,.toast{display:none!important}
+  body{background:#fff;padding:0}
+  main{padding:0;max-width:none}
+  .card{border:0}
+  .printonly{display:block}
+  .signs.printonly{display:grid}
+}
 </style>
 </head>
 <body>
@@ -409,8 +427,10 @@ function tabs(){
   if(can('accountant')) t.push(['#cashier','الصندوق']);
   t.push(['#list','المركبات'], ['#drivers','السائقون']);
   if(can('accountant')) t.push(['#accounts','حسابات السائقين']);
+  if(can('accountant','reception','dhahban')) t.push(['#vouchers','السندات']);
   if(can()) t.push(['#staff','الموظفون']);
   var cur = (location.hash||'#dash').split('/')[0].split('?')[0];
+  if(cur==='#vnew' || cur==='#vch') cur = '#vouchers';
   $('tabs').innerHTML = t.map(function(x){ return '<a href="'+x[0]+'" class="'+(x[0]===cur?'on':'')+'" id="tab_'+x[0].slice(1)+'">'+x[1]+'</a>'; }).join('');
 }
 
@@ -418,12 +438,14 @@ function route(){
   if(!ME) return;
   if(window._leave){ try{ window._leave(); }catch(e){} window._leave = null; }
   tabs();
+  if(can('accountant')) vPendingBadge();
   var h = location.hash || '#dash', p = h.split('/');
   var V = $('view'); window.scrollTo(0,0);
   var r = {'#dash':viewDash,'#new':viewIntake,'#incoming':viewIncoming,'#review':viewReview,'#list':viewList,
            '#v':viewVehicle,'#drivers':viewDrivers,'#staff':viewStaff,'#outbox':viewOutbox,
            '#release':viewReleaseQueue,'#cashier':viewCashier,'#print':viewPrint,
-           '#accounts':viewAccounts,'#acct':viewAcct,'#daNew':viewDaNew}[p[0].split('?')[0]] || viewDash;
+           '#accounts':viewAccounts,'#acct':viewAcct,'#daNew':viewDaNew,
+           '#vouchers':viewVouchers,'#vnew':viewVoucherNew,'#vch':viewVoucher}[p[0].split('?')[0]] || viewDash;
   if(ME.role === 'driver' && r !== viewAcct && r !== viewDaNew && r !== viewOutbox) r = viewAcct;
   r(V, p.slice(1));
 }
@@ -720,6 +742,12 @@ function renderVehicle(V, v){
         + (m.state==='received' ? esc(m.received_by)+'<br><span class="muted">'+fmtDT(m.received_at)+'</span>' : '<span class="tag s3">في الطريق</span>') + '</td></tr>'; }).join('')
       + '</table>' + (mv.length ? '<div style="margin-top:10px">'+photoGrid(mv)+'</div>' : '') + '</div>';
   }
+  if(can('accountant','reception','dhahban')){
+    h += '<div class="card"><div class="row"><h3 class="grow">السندات</h3>'
+      + (canVoucher('receipt') ? '<a class="btn ghost" href="#vnew/receipt?vehicle='+v.id+'">+ سند قبض</a>' : '')
+      + (canVoucher('payment') ? '<a class="btn ghost" href="#vnew/payment?vehicle='+v.id+'">+ أمر صرف</a>' : '')
+      + '</div><div id="vehVch" class="muted">جارٍ التحميل…</div></div>';
+  }
   if(v.history.length){
     h += '<div class="card"><h3>مرات دخول سابقة لنفس المركبة</h3><ul class="list">' + v.history.map(function(x){
       return '<li onclick="go(\'#v/'+x.id+'\')"><div class="grow">ملف <span class="mono">#'+x.id+'</span> '+statusTag(x.status)+'</div><div class="muted">دخول '+fmtDate(x.entry_at)+(x.exit_at?' · خروج '+fmtDate(x.exit_at):'')+'</div></li>'; }).join('') + '</ul></div>';
@@ -732,16 +760,22 @@ function renderVehicle(V, v){
   if($('addBel')) $('addBel').onclick = function(){ addBelongings(v); };
   if($('trOpen')) $('trOpen').onclick = function(){ openTransfer(v); };
   if($('relCard')) releaseCard(v);
+  vehicleVouchers(v);
 }
 function kv(k, val, mono){ return (val === null || val === undefined || val === '') ? '' : '<dt>'+esc(k)+'</dt><dd'+(mono?' class="mono"':'')+'>'+esc(val)+'</dd>'; }
 function auditLabel(a){ return {intake:'تسجيل دخول',review:'مراجعة وحفظ',edit:'تعديل',belongings:'صور مقتنيات',transfer_send:'إرسال للنقل',transfer_receive:'استلام بعد النقل',
-  release_request:'إرسال المبلغ للصندوق',release_cancel:'إلغاء طلب أمر الخروج',payment:'سداد في الصندوق',exit_order:'أمر خروج'}[a] || a; }
+  release_request:'إرسال المبلغ للصندوق',release_cancel:'إلغاء طلب أمر الخروج',payment:'سداد في الصندوق',exit_order:'أمر خروج',
+  voucher_payment:'أمر صرف',voucher_receipt:'سند قبض',voucher_pay:'تنفيذ الصرف',voucher_cancel:'إلغاء سند',voucher_notes:'تعديل الملاحظات'}[a] || a; }
 function auditText(a){
   if(a.action==='review' || a.action==='edit'){ var c=a.changes||{}; return Object.keys(c).filter(function(k){return k!=='status';}).map(function(k){ return k+': '+(c[k][0]===null||c[k][0]===''?'—':c[k][0])+' ← '+(c[k][1]===null||c[k][1]===''?'—':c[k][1]); }).join(' | '); }
   if(a.action==='transfer_send') return SITES[a.changes.from]+' → '+SITES[a.changes.to];
   if(a.action==='release_request') return money(a.changes.amount)+' ر.س'+(a.changes.customer?' — '+a.changes.customer:'');
   if(a.action==='release_cancel') return a.changes.reason||'';
   if(a.action==='payment') return 'فاتورة '+(a.changes.nq_invoice_no || 'IMP-'+String(a.changes.invoice_no).padStart(6,'0'))+' — '+money(a.changes.amount)+' ر.س — '+(PAY[a.changes.method]||'');
+  if(/^voucher_(payment|receipt)$/.test(a.action)) return (a.action==='voucher_payment'?'ص-':'ق-')+String(a.changes.no).padStart(5,'0')+' · '+vMoney(a.changes.amount)+' ريال · '+a.changes.party;
+  if(a.action==='voucher_pay') return VMETHOD[a.changes.method] + (a.changes.reference ? ' · ' + a.changes.reference : '');
+  if(a.action==='voucher_cancel') return a.changes.reason;
+  if(a.action==='voucher_notes') return (a.changes.notes[0]||'—') + ' ← ' + (a.changes.notes[1]||'—');
   return '';
 }
 
@@ -1438,6 +1472,237 @@ function editStaff(btn){
   document.querySelectorAll('.sSite').forEach(function(x){ x.checked = s.sites.indexOf(x.value) >= 0; });
   staffRoleUI(s.driver_id || '');
   window.scrollTo(0,0);
+}
+
+/* ================= أوامر الصرف وسندات القبض ================= */
+var VK = {payment:'أمر صرف', receipt:'سند قبض'};
+var VSTATUS = {issued:'بانتظار الصرف', paid:'مصروف', received:'مقبوض', cancelled:'ملغى'};
+var VMETHOD = {cash:'نقداً', transfer:'تحويل بنكي', card:'شبكة / بطاقة', cheque:'شيك'};
+var VCATS = {payment:['أجرة نقل','أجرة سائق','مصروفات تشغيل','صيانة','رواتب','إيجار','مشتريات','أخرى'],
+             receipt:['رسوم إيواء','أجرة نقل','رسوم سحب','دفعة مقدمة','أخرى']};
+function canVoucher(kind){ return kind === 'payment' ? can('accountant') : can('accountant','reception','dhahban'); }
+function vTag(s){ return '<span class="tag v'+s+'">'+esc(VSTATUS[s]||s)+'</span>'; }
+function vMoney(n){ return Number(n||0).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2}); }
+
+/* المبلغ كتابةً بالريال السعودي */
+function tafqit(amount){
+  var ONES=['','واحد','اثنان','ثلاثة','أربعة','خمسة','ستة','سبعة','ثمانية','تسعة'];
+  var TEENS=['عشرة','أحد عشر','اثنا عشر','ثلاثة عشر','أربعة عشر','خمسة عشر','ستة عشر','سبعة عشر','ثمانية عشر','تسعة عشر'];
+  var TENS=['','','عشرون','ثلاثون','أربعون','خمسون','ستون','سبعون','ثمانون','تسعون'];
+  var HUND=['','مائة','مائتان','ثلاثمائة','أربعمائة','خمسمائة','ستمائة','سبعمائة','ثمانمائة','تسعمائة'];
+  function below1000(n){
+    var h=Math.floor(n/100), r=n%100, parts=[];
+    if(h) parts.push(HUND[h]);
+    if(r){ if(r<10) parts.push(ONES[r]); else if(r<20) parts.push(TEENS[r-10]);
+           else parts.push((r%10 ? ONES[r%10]+' و' : '') + TENS[Math.floor(r/10)]); }
+    return parts.join(' و');
+  }
+  // [مفرد، مثنى، جمع 3-10]
+  var SCALES=[null,['ألف','ألفان','آلاف'],['مليون','مليونان','ملايين'],['مليار','ملياران','مليارات']];
+  function words(n){
+    if(n===0) return 'صفر';
+    var groups=[], i=0;
+    while(n>0){ groups.push(n%1000); n=Math.floor(n/1000); }
+    var out=[];
+    for(i=groups.length-1;i>=0;i--){
+      var g=groups[i]; if(!g) continue;
+      if(i===0){ out.push(below1000(g)); continue; }
+      var sc=SCALES[i];
+      if(g===1) out.push(sc[0]); else if(g===2) out.push(sc[1]);
+      else if(g<=10) out.push(below1000(g)+' '+sc[2]);
+      else out.push(below1000(g)+' '+sc[0]);
+    }
+    return out.join(' و');
+  }
+  var cents = Math.round(Number(amount)*100), r = Math.floor(cents/100), h = cents%100;
+  var s = 'فقط ' + words(r) + ' ريال سعودي';
+  if(h) s += ' و' + words(h) + ' هللة';
+  return s + ' لا غير';
+}
+
+function viewVouchers(V){
+  var qs = new URLSearchParams((location.hash.split('?')[1])||'');
+  var f = {kind:qs.get('kind')||'', status:qs.get('status')||'', from:qs.get('from')||'', to:qs.get('to')||'', q:qs.get('q')||''};
+  var full = can('accountant');
+  var sel = function(id, cur, opts){ return '<select id="'+id+'">'+opts.map(function(o){ return '<option value="'+o[0]+'"'+(o[0]===cur?' selected':'')+'>'+o[1]+'</option>'; }).join('')+'</select>'; };
+  V.innerHTML = '<div class="card"><div class="row"><h2 class="grow" style="margin:0">السندات</h2>'
+    + (canVoucher('receipt') ? '<a class="btn ok" href="#vnew/receipt">+ سند قبض</a>' : '')
+    + (canVoucher('payment') ? '<a class="btn amber" href="#vnew/payment">+ أمر صرف</a>' : '') + '</div>'
+    + (full ? '' : '<p class="muted" style="margin-top:6px">تظهر هنا السندات التي أصدرتها أنت.</p>') + '</div>'
+    + '<div class="stats" id="vTot"></div>'
+    + '<div class="card"><div class="row">'
+    + '<div class="field grow"><label>النوع</label>'+sel('vfK', f.kind, [['','الكل'],['receipt','سندات القبض'],['payment','أوامر الصرف']])+'</div>'
+    + '<div class="field grow"><label>الحالة</label>'+sel('vfS', f.status, [['','الكل عدا الملغى'],['issued','بانتظار الصرف'],['paid','مصروف'],['received','مقبوض'],['cancelled','ملغى'],['all','الكل']])+'</div>'
+    + '<div class="field grow"><label>من تاريخ</label><input type="date" id="vfF" value="'+esc(f.from)+'"></div>'
+    + '<div class="field grow"><label>إلى تاريخ</label><input type="date" id="vfT" value="'+esc(f.to)+'"></div></div>'
+    + '<div class="row"><input class="grow" id="vfQ" value="'+esc(f.q)+'" style="border:1px solid var(--line);border-radius:9px;padding:10px 12px;font-size:16px" placeholder="رقم السند أو الاسم أو الجوال أو البيان أو اللوحة">'
+    + '<button class="btn" id="vfGo">بحث</button></div>'
+    + '<div id="vLst" class="muted" style="margin-top:10px">جارٍ التحميل…</div><div id="vMore"></div></div>';
+  function apply(){ go('#vouchers?kind='+$('vfK').value+'&status='+$('vfS').value+'&from='+$('vfF').value+'&to='+$('vfT').value+'&q='+encodeURIComponent($('vfQ').value.trim())); }
+  $('vfK').onchange = $('vfS').onchange = $('vfF').onchange = $('vfT').onchange = $('vfGo').onclick = apply;
+  $('vfQ').onkeydown = function(e){ if(e.key==='Enter') apply(); };
+  var off = 0, all = [];
+  function page(){
+    rpc('imp_voucher_list', {p_kind:f.kind, p_status:f.status, p_from:f.from||null, p_to:f.to||null, p_q:f.q, p_limit:100, p_offset:off}).then(function(r){
+      off += r.rows.length; all = all.concat(r.rows);
+      var t = r.totals;
+      $('vTot').innerHTML = '<div class="stat" style="cursor:default"><div class="n mono" style="color:var(--ok)">'+vMoney(t.receipts)+'</div><div class="l">المقبوض</div></div>'
+        + '<div class="stat" style="cursor:default"><div class="n mono" style="color:var(--danger)">'+vMoney(t.paid)+'</div><div class="l">المصروف</div></div>'
+        + (full ? '<div class="stat total" style="cursor:default"><div class="n mono">'+vMoney(t.receipts - t.paid)+'</div><div class="l">الصافي</div></div>' : '')
+        + (t.issued_count ? '<a class="stat warn" href="#vouchers?kind=payment&status=issued"><div class="n mono">'+vMoney(t.issued)+'</div><div class="l">'+t.issued_count+' أوامر بانتظار الصرف</div></a>' : '');
+      $('vLst').innerHTML = voucherList(all, 'لا توجد سندات');
+      $('vMore').innerHTML = r.rows.length === 100 ? '<button class="btn ghost" id="vmb">المزيد</button>' : '';
+      if($('vmb')) $('vmb').onclick = page;
+    }).catch(function(e){ fail($('vLst'), e); });
+  }
+  page();
+}
+
+function voucherList(rows, empty){
+  if(!rows.length) return '<div class="muted" style="padding:10px 0">'+(empty||'لا توجد سندات')+'</div>';
+  return '<ul class="list">' + rows.map(function(v){
+    var veh = v.vehicle ? (v.vehicle.plate || v.vehicle.vin || ('ملف '+v.vehicle.id)) : '';
+    return '<li onclick="go(\'#vch/'+v.id+'\')" style="'+(v.status==='cancelled'?'opacity:.55':'')+'"><div class="grow"><div class="t">'
+      + '<span class="mono">'+esc(v.no)+'</span> '+esc(VK[v.kind])+' — '+esc(v.party_name)+' '+vTag(v.status)+'</div>'
+      + '<div class="s">'+fmtDate(v.voucher_date)+' · '+esc(v.purpose)+(v.category?' · '+esc(v.category):'')+(veh?' · مركبة '+esc(veh):'')
+      + (v.notes ? '<br>ملاحظات: '+esc(v.notes) : '') + '</div></div>'
+      + '<b class="mono" style="color:'+(v.kind==='payment'?'var(--danger)':'var(--ok)')+'">'+(v.kind==='payment'?'−':'+')+vMoney(v.amount)+'</b></li>';
+  }).join('') + '</ul>';
+}
+
+function viewVoucherNew(V, p){
+  var kind = (p[0]||'').split('?')[0];
+  if(!VK[kind]) { go('#vouchers'); return; }
+  if(!canVoucher(kind)){ V.innerHTML = '<div class="msg err">ليست لديك صلاحية لإصدار '+VK[kind]+'.</div>'; return; }
+  var qs = new URLSearchParams((location.hash.split('?')[1])||'');
+  var pay = kind === 'payment', ref = uuid(), veh = null;
+  V.innerHTML = '<div class="card"><h2>'+(pay?'أمر صرف جديد':'سند قبض جديد')+'</h2>'
+    + '<div class="row"><div class="field grow"><label>التاريخ</label><input type="date" id="vDate" value="'+todayISO()+'"></div>'
+    + '<div class="field grow"><label>المبلغ (ريال)</label><input id="vAmt" class="mono" inputmode="decimal" placeholder="0.00"></div></div>'
+    + '<div class="muted" id="vWords" style="margin:-6px 0 12px"></div>'
+    + '<div class="row"><div class="field grow"><label>'+(pay?'اصرفوا إلى (المستفيد)':'استلمنا من')+'</label><input id="vParty"></div>'
+    + '<div class="field grow"><label>الجوال</label><input id="vPhone" class="mono" inputmode="tel"></div></div>'
+    + '<div class="row"><div class="field grow"><label>طريقة الدفع</label><select id="vMethod">'+Object.keys(VMETHOD).map(function(k){ return '<option value="'+k+'">'+VMETHOD[k]+'</option>'; }).join('')+'</select></div>'
+    + '<div class="field grow"><label>رقم الحوالة / الشيك / العملية</label><input id="vRef" class="mono"></div></div>'
+    + '<div class="row"><div class="field grow"><label>التصنيف</label><input id="vCat" list="vCats"><datalist id="vCats">'+VCATS[kind].map(function(c){ return '<option value="'+esc(c)+'">'; }).join('')+'</datalist></div>'
+    + '<div class="field grow"><label>السائق (اختياري)</label><select id="vDrv"><option value="">—</option></select></div></div>'
+    + '<div class="field"><label>البيان ('+(pay?'وذلك مقابل':'وذلك عن')+')</label><input id="vPurpose"></div>'
+    + '<div class="field"><label>المركبة (اختياري)</label><div id="vVehSel"></div><div class="row"><input class="grow" id="vVehQ" style="border:1px solid var(--line);border-radius:9px;padding:10px 12px;font-size:16px" placeholder="اللوحة أو رقم الإيواء أو رقم الملف"><button class="btn ghost" id="vVehGo">بحث</button></div><div id="vVehRes"></div></div>'
+    + '<div class="field"><label>ملاحظات</label><textarea id="vNotes"></textarea></div>'
+    + (pay ? '<label class="chk"><input type="checkbox" id="vPaidNow"> صُرف المبلغ الآن (يُسجَّل الأمر «مصروف» مباشرة)</label>' : '')
+    + '<div id="vMsg"></div><button class="btn big '+(pay?'amber':'ok')+'" id="vSave">'+(pay?'إصدار أمر الصرف':'إصدار سند القبض')+'</button></div>';
+
+  $('vAmt').oninput = function(){ var n = parseFloat(this.value.replace(/,/g,'')); $('vWords').textContent = n > 0 ? tafqit(n) : ''; };
+  loadDrivers().then(function(d){
+    $('vDrv').innerHTML = '<option value="">—</option><optgroup label="سائقو المؤسسة">'
+      + d.filter(function(x){return x.kind==='internal';}).map(function(x){ return '<option value="'+x.id+'">'+esc(x.name)+'</option>'; }).join('')
+      + '</optgroup><optgroup label="من خارج المؤسسة">'
+      + d.filter(function(x){return x.kind==='external';}).map(function(x){ return '<option value="'+x.id+'">'+esc(x.name)+(x.phone?' — '+esc(x.phone):'')+'</option>'; }).join('') + '</optgroup>';
+    if(qs.get('driver')) { $('vDrv').value = qs.get('driver'); $('vDrv').onchange(); }
+  }).catch(function(){});
+  $('vDrv').onchange = function(){
+    var d = (DRIVERS||[]).filter(function(x){ return String(x.id) === $('vDrv').value; })[0];
+    if(d){ if(!$('vParty').value) $('vParty').value = d.name; if(!$('vPhone').value) $('vPhone').value = d.phone || ''; }
+  };
+  function setVeh(v){
+    veh = v;
+    $('vVehSel').innerHTML = v ? '<div class="msg ok" style="display:flex;gap:8px;align-items:center"><span class="grow">'+esc(v.plate || v.vin || 'بلا لوحة')
+      + ' — ملف <span class="mono">#'+v.id+'</span>'+(v.impound_no?' — إيواء <span class="mono">'+esc(v.impound_no)+'</span>':'')+'</span><button class="btn ghost" id="vVehX">إزالة</button></div>' : '';
+    $('vVehRes').innerHTML = '';
+    if($('vVehX')) $('vVehX').onclick = function(){ setVeh(null); };
+  }
+  function findVeh(q){
+    $('vVehRes').innerHTML = '<div class="muted">جارٍ البحث…</div>';
+    return rpc('imp_list', {p_status:-1, p_q:q, p_limit:10}).then(function(r){
+      $('vVehRes').innerHTML = r.length ? '<ul class="list">'+r.map(function(v,i){ return '<li data-i="'+i+'"><div class="grow">'+esc(v.plate || v.vin || 'بلا لوحة')+' '+statusTag(v.status)
+        + '<div class="s">'+esc([v.make_model,v.color].filter(Boolean).join(' · '))+' — '+esc(v.site_name)+' — ملف <span class="mono">#'+v.id+'</span></div></div><span class="btn ghost">اختيار</span></li>'; }).join('')+'</ul>'
+        : '<div class="muted">لا توجد نتائج</div>';
+      Array.prototype.forEach.call($('vVehRes').querySelectorAll('li'), function(li){ li.onclick = function(){ setVeh(r[+li.getAttribute('data-i')]); }; });
+      return r;
+    }).catch(function(e){ $('vVehRes').innerHTML = '<div class="msg err">'+esc(e.message)+'</div>'; return []; });
+  }
+  $('vVehGo').onclick = function(){ var q = $('vVehQ').value.trim(); if(q) findVeh(q); };
+  $('vVehQ').onkeydown = function(e){ if(e.key==='Enter'){ e.preventDefault(); $('vVehGo').onclick(); } };
+  if(qs.get('vehicle')) findVeh(qs.get('vehicle')).then(function(r){ var m = r.filter(function(x){ return String(x.id) === qs.get('vehicle'); })[0]; if(m) setVeh(m); });
+
+  $('vSave').onclick = function(){
+    var btn = this, amt = $('vAmt').value.replace(/,/g,'').trim();
+    if(!(parseFloat(amt) > 0)){ $('vMsg').innerHTML = '<div class="msg err">اكتب المبلغ</div>'; return; }
+    var data = {kind:kind, client_ref:ref, voucher_date:$('vDate').value, amount:amt, party_name:$('vParty').value, party_phone:$('vPhone').value,
+                method:$('vMethod').value, reference:$('vRef').value, category:$('vCat').value, purpose:$('vPurpose').value,
+                vehicle_id: veh ? veh.id : null, driver_id:$('vDrv').value || null, notes:$('vNotes').value,
+                paid_now: pay && $('vPaidNow').checked};
+    btn.disabled = true;
+    rpc('imp_voucher_save', {p_data:data}).then(function(v){ VPEND.at = 0; toast('✓ صدر '+VK[kind]+' رقم '+v.no); go('#vch/'+v.id); })
+      .catch(function(e){ btn.disabled = false; $('vMsg').innerHTML = '<div class="msg err">'+esc(e.message)+'</div>'; });
+  };
+}
+
+function viewVoucher(V, p){
+  var id = parseInt(p[0],10);
+  V.innerHTML = '<div class="center muted">جارٍ التحميل…</div>';
+  rpc('imp_voucher', {p_id:id}).then(function(v){ renderVoucher(V, v); }).catch(function(e){ fail(V,e); });
+}
+
+function renderVoucher(V, v){
+  var pay = v.kind === 'payment', canAct = can('accountant');
+  var veh = v.vehicle ? (v.vehicle.plate || v.vehicle.vin || 'بلا لوحة') + (v.vehicle.impound_no ? ' — إيواء ' + v.vehicle.impound_no : '') : '';
+  var h = '<div class="noprint row" style="margin-bottom:10px"><a class="btn ghost" href="#vouchers">← السندات</a><span class="grow"></span><button class="btn" onclick="window.print()">🖨 طباعة</button></div>';
+  h += '<div class="card voucher'+(v.status==='cancelled'?' void':'')+'">'
+    + '<div class="row" style="border-bottom:2px solid var(--deep);padding-bottom:10px;margin-bottom:12px"><div class="grow"><b class="display" style="font-size:18px">مؤسسة الصميل</b><div class="muted">مركز إيواء المركبات</div></div>'
+    + '<div style="text-align:center"><h2 style="margin:0;font-size:22px">'+VK[v.kind]+'</h2>'+vTag(v.status)+'</div>'
+    + '<div class="grow" style="text-align:left"><div>رقم <b class="mono">'+esc(v.no)+'</b></div><div>التاريخ <span class="mono">'+esc(v.voucher_date)+'</span></div></div></div>'
+    + '<div class="amountBox"><span>المبلغ</span><b class="mono">'+vMoney(v.amount)+'</b><span>ريال</span></div>'
+    + '<div class="muted" style="text-align:center;margin-bottom:14px">'+esc(tafqit(v.amount))+'</div>'
+    + '<dl class="kv">'
+    + kv(pay ? 'اصرفوا إلى' : 'استلمنا من', v.party_name) + kv('الجوال', v.party_phone, true)
+    + kv(pay ? 'وذلك مقابل' : 'وذلك عن', v.purpose) + kv('التصنيف', v.category)
+    + kv('طريقة الدفع', VMETHOD[v.method]) + kv('رقم المرجع', v.reference, true)
+    + (v.vehicle ? '<dt>المركبة</dt><dd><a href="#v/'+v.vehicle.id+'">'+esc(veh)+'</a> <span class="muted mono">#'+v.vehicle.id+'</span></dd>' : '')
+    + kv('السائق', v.driver && v.driver.name)
+    + kv('أصدره', v.created_name + ' — ' + fmtDT(v.created_at))
+    + (v.paid_at ? kv('صرفه', v.paid_name + ' — ' + fmtDT(v.paid_at)) : '')
+    + (v.status === 'cancelled' ? kv('أُلغي', v.cancelled_by + ' — ' + fmtDT(v.cancelled_at) + ' — السبب: ' + v.cancel_reason) : '')
+    + '</dl>'
+    + '<div class="field noprint" style="margin-top:14px"><label>ملاحظات</label><textarea id="vnNotes">'+esc(v.notes)+'</textarea>'
+    + '<button class="btn ghost" id="vnSave" style="margin-top:6px">حفظ الملاحظات</button></div>'
+    + (v.notes ? '<div class="printonly" style="margin-top:12px"><b>ملاحظات:</b> '+esc(v.notes)+'</div>' : '')
+    + '<div class="signs printonly"><div>المحاسب</div><div>'+(pay ? 'المستلم' : 'الدافع')+'</div><div>المدير</div></div>'
+    + '</div>';
+  if(canAct && v.status !== 'cancelled'){
+    h += '<div class="card noprint"><h3>إجراءات</h3>'
+      + (v.status === 'issued' ? '<div class="row" style="margin-bottom:12px"><div class="field grow" style="margin:0"><select id="vpM">'+Object.keys(VMETHOD).map(function(k){ return '<option value="'+k+'"'+(k===v.method?' selected':'')+'>'+VMETHOD[k]+'</option>'; }).join('')+'</select></div>'
+        + '<input class="grow mono" id="vpR" placeholder="رقم المرجع" value="'+esc(v.reference)+'" style="border:1px solid var(--line);border-radius:9px;padding:10px 12px"><button class="btn ok" id="vPay">✓ تنفيذ الصرف</button></div>' : '')
+      + '<details><summary>إلغاء '+VK[v.kind]+'</summary><div class="field"><input id="vcR" placeholder="سبب الإلغاء"></div><button class="btn danger" id="vCancel">إلغاء السند</button></details><div id="vaMsg"></div></div>';
+  }
+  if(v.audit && v.audit.length){
+    h += '<div class="card noprint"><details><summary>سجل العمليات</summary><table class="t">' + v.audit.map(function(a){
+      return '<tr><td>'+fmtDT(a.at)+'</td><td>'+esc(a.username)+'</td><td>'+esc(auditLabel(a.action))+'</td><td class="muted" style="font-size:12px">'+esc(auditText(a))+'</td></tr>'; }).join('') + '</table></details></div>';
+  }
+  V.innerHTML = h;
+  function act(fn, args){ return rpc(fn, Object.assign({p_id:v.id}, args)).then(function(n){ VPEND.at = 0; toast('✓ تم'); viewVoucher(V, [v.id]); })
+    .catch(function(e){ $('vaMsg').innerHTML = '<div class="msg err">'+esc(e.message)+'</div>'; }); }
+  $('vnSave').onclick = function(){ rpc('imp_voucher_notes', {p_id:v.id, p_notes:$('vnNotes').value}).then(function(){ toast('✓ حُفظت الملاحظات'); viewVoucher(V, [v.id]); })
+    .catch(function(e){ toast(e.message, 4000); }); };
+  if($('vPay')) $('vPay').onclick = function(){ if(window.confirm('تأكيد صرف '+vMoney(v.amount)+' ريال إلى '+v.party_name+'؟')) act('imp_voucher_pay', {p_method:$('vpM').value, p_reference:$('vpR').value}); };
+  if($('vCancel')) $('vCancel').onclick = function(){ if(window.confirm('إلغاء السند '+v.no+'؟ لا يمكن التراجع.')) act('imp_voucher_cancel', {p_reason:$('vcR').value}); };
+}
+
+/* شارة أوامر الصرف المعلّقة على التبويب (تُحدَّث كل دقيقة على الأكثر) */
+var VPEND = {n:0, at:0};
+function vPendingBadge(){
+  function draw(){ var b=$('tab_vouchers'); if(b && VPEND.n) b.innerHTML = 'السندات<span class="badge mono">'+VPEND.n+'</span>'; }
+  if(Date.now() - VPEND.at < 60000){ draw(); return; }
+  rpc('imp_voucher_pending').then(function(n){ VPEND = {n:n, at:Date.now()}; draw(); }).catch(function(){});
+}
+
+/* سندات المركبة داخل ملفها */
+function vehicleVouchers(v){
+  if(!can('accountant','reception','dhahban')) return;
+  var box = $('vehVch'); if(!box) return;
+  rpc('imp_voucher_list', {p_vehicle:v.id, p_status:'all', p_limit:50}).then(function(r){
+    box.innerHTML = voucherList(r.rows, 'لا توجد سندات لهذه المركبة');
+  }).catch(function(e){ box.innerHTML = '<div class="msg err">'+esc(e.message)+'</div>'; });
 }
 
 /* ================= صندوق الانتظار ================= */
