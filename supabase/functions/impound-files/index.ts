@@ -1,6 +1,6 @@
 // دالة الخادم لصور نظام الإيواء (مخزن impound الخاص)
 // - upload: تعطي روابط رفع مؤقتة لصور جديدة
-// - view:   تعطي روابط عرض مؤقتة (ساعة) للصور
+// - view:   تعطي روابط عرض مؤقتة (ساعة) للصور (لا تُعطى للاستقبال)
 // كل طلب يتحقق أولاً من جلسة المستخدم وصلاحيته عبر imp_session.
 // النشر: Supabase → Edge Functions → Deploy a new function → Via Editor
 //        الاسم impound-files، والصق هذا الملف، وأوقف خيار "Verify JWT".
@@ -43,6 +43,8 @@ Deno.serve(async (req) => {
   }
 
   if (body.action === "view") {
+    // الاستقبال يطّلع على بيانات المركبات الموجودة فقط، بدون صور
+    if ((me as { role?: string }).role === "reception") return json({ error: "NOT_ALLOWED" }, 403);
     const paths = (body.paths ?? []).filter((p) => typeof p === "string" && p.startsWith("v/")).slice(0, 100);
     if (!paths.length) return json({ urls: {} });
     const { data, error } = await admin.storage.from(BUCKET).createSignedUrls(paths, 3600);

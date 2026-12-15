@@ -428,6 +428,7 @@ function tabs(){
   t.push(['#list','المركبات'], ['#drivers','السائقون']);
   if(can('accountant')) t.push(['#accounts','حسابات السائقين']);
   if(can('accountant','reception','dhahban')) t.push(['#vouchers','السندات']);
+  if(can('accountant','data_entry','reception')) t.push(['#reports','التقارير']);
   if(can()) t.push(['#staff','الموظفون']);
   var cur = (location.hash||'#dash').split('/')[0].split('?')[0];
   if(cur==='#vnew' || cur==='#vch') cur = '#vouchers';
@@ -445,7 +446,7 @@ function route(){
            '#v':viewVehicle,'#drivers':viewDrivers,'#staff':viewStaff,'#outbox':viewOutbox,
            '#release':viewReleaseQueue,'#cashier':viewCashier,'#print':viewPrint,
            '#accounts':viewAccounts,'#acct':viewAcct,'#daNew':viewDaNew,
-           '#vouchers':viewVouchers,'#vnew':viewVoucherNew,'#vch':viewVoucher}[p[0].split('?')[0]] || viewDash;
+           '#vouchers':viewVouchers,'#vnew':viewVoucherNew,'#vch':viewVoucher,'#reports':viewReports}[p[0].split('?')[0]] || viewDash;
   if(ME.role === 'driver' && r !== viewAcct && r !== viewDaNew && r !== viewOutbox) r = viewAcct;
   r(V, p.slice(1));
 }
@@ -466,7 +467,8 @@ function viewDash(V){
       + '<a class="stat" href="#list?old=1"><div class="n mono">'+c.old_30+'</div><div class="l">أكثر من 30 يوماً</div></a>'
       + (c.legacy_inactive ? '<a class="stat" href="#list?site=closed"><div class="n mono">'+c.legacy_inactive+'</div><div class="l">في مواقع سابقة (لا تُحسب)</div></a>' : '')
       + '</div>'
-      + '<div class="card"><h2>بحث شامل</h2><div class="row"><input class="grow" id="q" style="border:1px solid var(--line);border-radius:9px;padding:10px 12px;font-size:16px" placeholder="رقم الإيواء أو اللوحة أو رقم الهيكل أو اسم الضابط" onkeydown="if(event.key===\'Enter\')doSearch()"><button class="btn" onclick="doSearch()">بحث</button></div><div id="res"></div></div>';
+      + '<div class="card"><h2>'+(can('accountant')?'الاستعلام الشامل':'بحث شامل')+'</h2><div class="row"><input class="grow" id="q" style="border:1px solid var(--line);border-radius:9px;padding:10px 12px;font-size:16px" placeholder="'
+      + (can('accountant') ? 'اللوحة أو رقم الإيواء أو الهيكل أو رقم السند أو الفاتورة أو اسم العميل أو السائق أو الجوال' : 'رقم الإيواء أو اللوحة أو رقم الهيكل أو اسم الضابط')+'" onkeydown="if(event.key===\'Enter\')doSearch()"><button class="btn" onclick="doSearch()">بحث</button></div><div id="res"></div></div>';
     V.innerHTML = html;
     var rb = $('tab_review'); if(rb && c.pending_review) rb.innerHTML += '<span class="badge mono">'+c.pending_review+'</span>';
   }).catch(function(e){ fail(V,e); });
@@ -474,8 +476,29 @@ function viewDash(V){
 function doSearch(){
   var q = $('q').value.trim(); if(!q) return;
   $('res').innerHTML = '<div class="muted">جارٍ البحث…</div>';
+  if(can('accountant')) return searchAll(q);
   rpc('imp_list', {p_status:-1, p_q:q, p_limit:100}).then(function(r){ $('res').innerHTML = vehicleList(r, 'لا توجد نتائج'); })
     .catch(function(e){ $('res').innerHTML = '<div class="msg err">'+esc(e.message)+'</div>'; });
+}
+
+/* الاستعلام الشامل (المحاسب والمدير): المركبات بما فيها الأرشيف، والسندات، وفواتير الصندوق، والسائقون */
+function searchAll(q){
+  rpc('imp_search_all', {p_q:q}).then(function(r){
+    var n = r.vehicles.length + r.vouchers.length + r.invoices.length + r.drivers.length;
+    if(!n){ $('res').innerHTML = '<div class="muted" style="padding:10px 0">لا توجد نتائج</div>'; return; }
+    var h = '';
+    if(r.vehicles.length) h += '<h3 style="margin-top:12px">المركبات ('+r.vehicles.length+')</h3>' + vehicleList(r.vehicles);
+    if(r.vouchers.length) h += '<h3 style="margin-top:12px">السندات ('+r.vouchers.length+')</h3>' + voucherList(r.vouchers);
+    if(r.invoices.length) h += '<h3 style="margin-top:12px">فواتير الصندوق وأوامر الخروج ('+r.invoices.length+')</h3><ul class="list">' + r.invoices.map(function(x){
+        var st = {awaiting_payment:'بانتظار السداد', paid:'مسددة', exit_issued:'صدر أمر الخروج', cancelled:'ملغى'}[x.state] || x.state;
+        return '<li onclick="go(\'#v/'+x.vehicle_id+'\')"><div class="grow"><div class="t">'+esc(x.invoice_label || 'بلا فاتورة')+' <span class="tag">'+esc(st)+'</span></div>'
+          + '<div class="s">'+esc(vehName(x.vehicle))+(x.customer_name?' · '+esc(x.customer_name):'')+(x.customer_phone?' · <span class="mono">'+esc(x.customer_phone)+'</span>':'')
+          + (x.paid_at?' · '+fmtDate(x.paid_at):'')+'</div></div><b class="mono">'+money(x.amount)+'</b></li>'; }).join('') + '</ul>';
+    if(r.drivers.length) h += '<h3 style="margin-top:12px">السائقون ('+r.drivers.length+')</h3><ul class="list">' + r.drivers.map(function(d){
+        return '<li onclick="go(\''+(d.kind==='internal'?'#acct/'+d.id:'#drivers')+'\')"><div class="grow"><div class="t">'+esc(d.name)+'</div><div class="s">'
+          + (d.kind==='internal'?'سائق المؤسسة':'من خارج المؤسسة')+(d.phone?' · <span class="mono">'+esc(d.phone)+'</span>':'')+'</div></div></li>'; }).join('') + '</ul>';
+    $('res').innerHTML = h;
+  }).catch(function(e){ $('res').innerHTML = '<div class="msg err">'+esc(e.message)+'</div>'; });
 }
 
 function vehicleList(rows, empty){
@@ -495,7 +518,8 @@ function viewList(V){
   var qs = new URLSearchParams((location.hash.split('?')[1])||'');
   var site = qs.get('site')||'', status = parseInt(qs.get('status')||'0',10), old = qs.get('old')==='1';
   var opts = ME.all_sites.map(function(s){ return '<option value="'+s.code+'"'+(s.code===site?' selected':'')+'>'+esc(s.name)+'</option>'; }).join('');
-  var sts = [[0,'داخل المواقع'],[1,STATUS[1]],[2,STATUS[2]],[3,STATUS[3]],[7,'الأرشيف (خرجت)'],[-1,'الكل']]
+  /* أرشيف المركبات التي خرجت للمحاسب والمدير فقط */
+  var sts = [[0,'داخل المواقع'],[1,STATUS[1]],[2,STATUS[2]],[3,STATUS[3]]].concat(can('accountant') ? [[7,'الأرشيف (خرجت)'],[-1,'الكل']] : [])
     .map(function(s){ return '<option value="'+s[0]+'"'+(s[0]===status?' selected':'')+'>'+s[1]+'</option>'; }).join('');
   V.innerHTML = '<div class="card"><div class="row"><div class="field grow"><label>الموقع</label><select id="fSite"><option value="">كل المواقع</option>'+opts+'</select></div>'
     + '<div class="field grow"><label>الحالة</label><select id="fSt">'+sts+'</select></div></div><div id="lst" class="muted">جارٍ التحميل…</div><div id="more"></div></div>';
@@ -692,6 +716,7 @@ function viewVehicle(V, p){
   V.innerHTML = '<div class="center muted">جارٍ التحميل…</div>';
   rpc('imp_vehicle', {p_id:id}).then(function(v){
     window._veh = v;
+    if(v.photos_hidden) return renderVehicle(V, v);
     return loadPhotoUrls(v.photos.map(function(x){ return x.path; })).catch(function(){}).then(function(){ renderVehicle(V, v); });
   }).catch(function(e){ fail(V,e); });
 }
@@ -710,7 +735,8 @@ function renderVehicle(V, v){
     + '<div class="muted">ملف <span class="mono">#'+v.id+'</span> · '+esc(v.site_name)+' · دخول '+fmtDT(v.entry_at)+(v.status!==7&&v.entry_at?' ('+days(v.entry_at)+' يوماً)':'')+'</div></div>'
     + (last ? '<a class="btn ghost" target="_blank" rel="noopener" href="https://www.google.com/maps?q='+last.lat+','+last.lng+'">📍 مكانها على الخريطة</a>' : '') + '</div></div>';
 
-  h += '<div class="grid2">' + (main.length || v.site !== 'archive' ? '<div class="card"><h3>الصور</h3>' + photoGrid(main) + '</div>' : '') + '<div class="card">';
+  h += '<div class="grid2">' + (v.photos_hidden ? '<div class="card"><h3>الصور</h3><div class="muted">الصور غير متاحة لدور الاستقبال.</div></div>'
+    : main.length || v.site !== 'archive' ? '<div class="card"><h3>الصور</h3>' + photoGrid(main) + '</div>' : '') + '<div class="card">';
   if(canEdit) h += editForm(v);
   else h += '<h3>البيانات</h3><dl class="kv">'
     + kv('رقم الإيواء', v.impound_no, true) + kv('اللوحة', v.plate) + kv('رقم الهيكل', v.vin, true)
@@ -725,7 +751,7 @@ function renderVehicle(V, v){
       + Object.keys(v.legacy_notes).map(function(k){ return kv(k, v.legacy_notes[k]); }).join('') + '</dl></div>';
   }
 
-  if(v.site !== 'archive' || bel.length) h += '<div class="card"><div class="row"><h3 class="grow">المقتنيات</h3>'
+  if(!v.photos_hidden && (v.site !== 'archive' || bel.length)) h += '<div class="card"><div class="row"><h3 class="grow">المقتنيات</h3>'
     + (can('guard','dhahban','data_entry') && atSite && v.status!==7 ? '<button class="btn ghost" id="addBel">+ صور مقتنيات</button>' : '') + '</div>'
     + (bel.length ? photoGrid(bel) : '<div class="muted">لم تُسجل مقتنيات</div>') + '<div id="belBox"></div></div>';
 
@@ -1565,6 +1591,7 @@ function voucherList(rows, empty){
     return '<li onclick="go(\'#vch/'+v.id+'\')" style="'+(v.status==='cancelled'?'opacity:.55':'')+'"><div class="grow"><div class="t">'
       + '<span class="mono">'+esc(v.no)+'</span> '+esc(VK[v.kind])+' — '+esc(v.party_name)+' '+vTag(v.status)+'</div>'
       + '<div class="s">'+fmtDate(v.voucher_date)+' · '+esc(v.purpose)+(v.category?' · '+esc(v.category):'')+(veh?' · مركبة '+esc(veh):'')
+      + (v.kind==='payment' && v.cost_bearer==='establishment' ? ' · على المنشأة' : '') + (v.beneficiary_type==='internal' ? ' · موظف' : '')
       + (v.notes ? '<br>ملاحظات: '+esc(v.notes) : '') + '</div></div>'
       + '<b class="mono" style="color:'+(v.kind==='payment'?'var(--danger)':'var(--ok)')+'">'+(v.kind==='payment'?'−':'+')+vMoney(v.amount)+'</b></li>';
   }).join('') + '</ul>';
@@ -1580,18 +1607,42 @@ function viewVoucherNew(V, p){
     + '<div class="row"><div class="field grow"><label>التاريخ</label><input type="date" id="vDate" value="'+todayISO()+'"></div>'
     + '<div class="field grow"><label>المبلغ (ريال)</label><input id="vAmt" class="mono" inputmode="decimal" placeholder="0.00"></div></div>'
     + '<div class="muted" id="vWords" style="margin:-6px 0 12px"></div>'
-    + '<div class="row"><div class="field grow"><label>'+(pay?'اصرفوا إلى (المستفيد)':'استلمنا من')+'</label><input id="vParty"></div>'
+    + (pay ? '<div class="field"><label>المستفيد</label><div class="row">'
+        + '<label class="chk"><input type="radio" name="vBt" value="internal"> مستفيد داخلي (موظف)</label>'
+        + '<label class="chk"><input type="radio" name="vBt" value="external" checked> مستفيد خارجي</label></div></div>'
+        + '<div class="field" id="vStaffBox" style="display:none"><label>اسم الموظف</label><select id="vStaff"><option value="">— اختر الموظف —</option></select></div>' : '')
+    + '<div class="row" id="vExtBox"><div class="field grow"><label>'+(pay?'اسم المستفيد':'استلمنا من')+'</label><input id="vParty"></div>'
     + '<div class="field grow"><label>الجوال</label><input id="vPhone" class="mono" inputmode="tel"></div></div>'
     + '<div class="row"><div class="field grow"><label>طريقة الدفع</label><select id="vMethod">'+Object.keys(VMETHOD).map(function(k){ return '<option value="'+k+'">'+VMETHOD[k]+'</option>'; }).join('')+'</select></div>'
     + '<div class="field grow"><label>رقم الحوالة / الشيك / العملية</label><input id="vRef" class="mono"></div></div>'
     + '<div class="row"><div class="field grow"><label>التصنيف</label><input id="vCat" list="vCats"><datalist id="vCats">'+VCATS[kind].map(function(c){ return '<option value="'+esc(c)+'">'; }).join('')+'</datalist></div>'
     + '<div class="field grow"><label>السائق (اختياري)</label><select id="vDrv"><option value="">—</option></select></div></div>'
     + '<div class="field"><label>البيان ('+(pay?'وذلك مقابل':'وذلك عن')+')</label><input id="vPurpose"></div>'
-    + '<div class="field"><label>المركبة (اختياري)</label><div id="vVehSel"></div><div class="row"><input class="grow" id="vVehQ" style="border:1px solid var(--line);border-radius:9px;padding:10px 12px;font-size:16px" placeholder="اللوحة أو رقم الإيواء أو رقم الملف"><button class="btn ghost" id="vVehGo">بحث</button></div><div id="vVehRes"></div></div>'
+    + (pay ? '<div class="field"><label>التحمّل</label><div class="row">'
+        + '<label class="chk"><input type="radio" name="vCb" value="vehicle"> على مركبة</label>'
+        + '<label class="chk"><input type="radio" name="vCb" value="establishment" checked> على المنشأة</label></div></div>' : '')
+    + '<div class="field" id="vVehBox"><label>'+(pay?'المركبة التي يُحمَّل عليها المبلغ':'المركبة (اختياري)')+'</label><div id="vVehSel"></div><div class="row"><input class="grow" id="vVehQ" style="border:1px solid var(--line);border-radius:9px;padding:10px 12px;font-size:16px" placeholder="اللوحة أو رقم الإيواء أو رقم الملف"><button class="btn ghost" id="vVehGo">بحث</button></div><div id="vVehRes"></div></div>'
     + '<div class="field"><label>ملاحظات</label><textarea id="vNotes"></textarea></div>'
     + (pay ? '<label class="chk"><input type="checkbox" id="vPaidNow"> صُرف المبلغ الآن (يُسجَّل الأمر «مصروف» مباشرة)</label>' : '')
     + '<div id="vMsg"></div><button class="btn big '+(pay?'amber':'ok')+'" id="vSave">'+(pay?'إصدار أمر الصرف':'إصدار سند القبض')+'</button></div>';
 
+  function radio(n){ var x = document.querySelector('input[name="'+n+'"]:checked'); return x ? x.value : ''; }
+  function syncPay(){
+    if(!pay) return;
+    var internal = radio('vBt') === 'internal';
+    $('vStaffBox').style.display = internal ? '' : 'none';
+    $('vExtBox').style.display = internal ? 'none' : '';
+    $('vVehBox').style.display = radio('vCb') === 'vehicle' ? '' : 'none';
+  }
+  if(pay){
+    Array.prototype.forEach.call(document.querySelectorAll('input[name="vBt"],input[name="vCb"]'), function(r){ r.onchange = syncPay; });
+    if(qs.get('vehicle')) document.querySelector('input[name="vCb"][value="vehicle"]').checked = true;
+    syncPay();
+    rpc('imp_staff_pick').then(function(list){
+      $('vStaff').innerHTML = '<option value="">— اختر الموظف —</option>' + list.map(function(x){
+        return '<option value="'+esc(x.username)+'">'+esc(x.name)+' — '+esc(ROLE_NAMES[x.role]||x.role)+'</option>'; }).join('');
+    }).catch(function(e){ toast(e.message, 4000); });
+  }
   $('vAmt').oninput = function(){ var n = parseFloat(this.value.replace(/,/g,'')); $('vWords').textContent = n > 0 ? tafqit(n) : ''; };
   loadDrivers().then(function(d){
     $('vDrv').innerHTML = '<option value="">—</option><optgroup label="سائقو المؤسسة">'
@@ -1628,10 +1679,16 @@ function viewVoucherNew(V, p){
   $('vSave').onclick = function(){
     var btn = this, amt = $('vAmt').value.replace(/,/g,'').trim();
     if(!(parseFloat(amt) > 0)){ $('vMsg').innerHTML = '<div class="msg err">اكتب المبلغ</div>'; return; }
+    var bt = pay ? radio('vBt') : 'external', cb = pay ? radio('vCb') : null;
+    if(bt === 'internal' && !$('vStaff').value){ $('vMsg').innerHTML = '<div class="msg err">اختر الموظف المستفيد</div>'; return; }
+    if(cb === 'vehicle' && !veh){ $('vMsg').innerHTML = '<div class="msg err">اختر المركبة التي يُحمَّل عليها المبلغ</div>'; return; }
     var data = {kind:kind, client_ref:ref, voucher_date:$('vDate').value, amount:amt, party_name:$('vParty').value, party_phone:$('vPhone').value,
                 method:$('vMethod').value, reference:$('vRef').value, category:$('vCat').value, purpose:$('vPurpose').value,
                 vehicle_id: veh ? veh.id : null, driver_id:$('vDrv').value || null, notes:$('vNotes').value,
-                paid_now: pay && $('vPaidNow').checked};
+                paid_now: pay && $('vPaidNow').checked,
+                beneficiary_type: bt, beneficiary_staff: bt === 'internal' ? $('vStaff').value : null, cost_bearer: cb};
+    if(bt === 'internal'){ data.party_name = ''; data.party_phone = ''; }
+    if(cb === 'establishment') data.vehicle_id = null;
     btn.disabled = true;
     rpc('imp_voucher_save', {p_data:data}).then(function(v){ VPEND.at = 0; toast('✓ صدر '+VK[kind]+' رقم '+v.no); go('#vch/'+v.id); })
       .catch(function(e){ btn.disabled = false; $('vMsg').innerHTML = '<div class="msg err">'+esc(e.message)+'</div>'; });
@@ -1655,9 +1712,10 @@ function renderVoucher(V, v){
     + '<div class="amountBox"><span>المبلغ</span><b class="mono">'+vMoney(v.amount)+'</b><span>ريال</span></div>'
     + '<div class="muted" style="text-align:center;margin-bottom:14px">'+esc(tafqit(v.amount))+'</div>'
     + '<dl class="kv">'
-    + kv(pay ? 'اصرفوا إلى' : 'استلمنا من', v.party_name) + kv('الجوال', v.party_phone, true)
+    + kv(pay ? 'اصرفوا إلى' : 'استلمنا من', v.party_name + (pay ? (v.beneficiary_type === 'internal' ? ' (مستفيد داخلي — موظف)' : ' (مستفيد خارجي)') : '')) + kv('الجوال', v.party_phone, true)
     + kv(pay ? 'وذلك مقابل' : 'وذلك عن', v.purpose) + kv('التصنيف', v.category)
     + kv('طريقة الدفع', VMETHOD[v.method]) + kv('رقم المرجع', v.reference, true)
+    + (pay && v.cost_bearer ? kv('التحمّل', v.cost_bearer === 'vehicle' ? 'على المركبة' : 'على المنشأة') : '')
     + (v.vehicle ? '<dt>المركبة</dt><dd><a href="#v/'+v.vehicle.id+'">'+esc(veh)+'</a> <span class="muted mono">#'+v.vehicle.id+'</span></dd>' : '')
     + kv('السائق', v.driver && v.driver.name)
     + kv('أصدره', v.created_name + ' — ' + fmtDT(v.created_at))
@@ -1703,6 +1761,77 @@ function vehicleVouchers(v){
   rpc('imp_voucher_list', {p_vehicle:v.id, p_status:'all', p_limit:50}).then(function(r){
     box.innerHTML = voucherList(r.rows, 'لا توجد سندات لهذه المركبة');
   }).catch(function(e){ box.innerHTML = '<div class="msg err">'+esc(e.message)+'</div>'; });
+}
+
+/* ================= التقارير: مركبات + مالي (المحاسب والمدير) ================= */
+function viewReports(V, p){
+  if(!can('accountant','data_entry','reception')) return fail(V, new Error('ليست لديك صلاحية على التقارير'));
+  var sub = ((p[0]||'').split('?')[0] === 'fin' && can('accountant')) ? 'fin' : 'veh';
+  var qs = new URLSearchParams((location.hash.split('?')[1])||'');
+  var t = todayISO(), from = qs.get('from') || t.slice(0,8) + '01', to = qs.get('to') || t;
+  var bar = '<div class="card noprint"><div class="row" style="margin-bottom:10px">'
+    + '<a class="btn '+(sub==='veh'?'':'ghost')+'" href="#reports/veh?from='+from+'&to='+to+'">المركبات</a>'
+    + (can('accountant') ? '<a class="btn '+(sub==='fin'?'':'ghost')+'" href="#reports/fin?from='+from+'&to='+to+'">المالي</a>' : '')
+    + '<span class="grow"></span><button class="btn ghost" onclick="window.print()">🖨 طباعة</button></div>'
+    + '<div class="row"><div class="field grow" style="margin:0"><label>من تاريخ</label><input type="date" id="rF" value="'+esc(from)+'"></div>'
+    + '<div class="field grow" style="margin:0"><label>إلى تاريخ</label><input type="date" id="rT" value="'+esc(to)+'"></div></div></div>';
+  V.innerHTML = bar + '<div id="rOut" class="center muted">جارٍ التحميل…</div>';
+  $('rF').onchange = $('rT').onchange = function(){ go('#reports/'+sub+'?from='+$('rF').value+'&to='+$('rT').value); };
+  var title = '<h2 class="printonly">'+(sub==='fin'?'التقرير المالي':'تقرير المركبات')+' — من '+esc(from)+' إلى '+esc(to)+'</h2>';
+  if(sub === 'fin') rpc('imp_report_finance', {p_from:from, p_to:to}).then(function(r){ $('rOut').className=''; $('rOut').innerHTML = title + finReport(r); }).catch(function(e){ fail($('rOut'), e); });
+  else rpc('imp_report_vehicles', {p_from:from, p_to:to}).then(function(r){ $('rOut').className=''; $('rOut').innerHTML = title + vehReport(r); }).catch(function(e){ fail($('rOut'), e); });
+}
+function rStat(n, l, cls, href){ return '<'+(href?'a href="'+href+'"':'div style="cursor:default"')+' class="stat '+(cls||'')+'"><div class="n mono">'+n+'</div><div class="l">'+l+'</div></'+(href?'a':'div')+'>'; }
+function rTable(head, rows){ return '<table class="t"><tr>'+head.map(function(h){ return '<th>'+h+'</th>'; }).join('')+'</tr>'+rows.join('')+'</table>'; }
+
+function vehReport(r){
+  var arc = r.archive_access;
+  var h = '<div class="stats">' + rStat(r.inside, 'داخل الحجز الآن', 'total', '#list') + rStat(r.in_transit, 'في النقل')
+    + rStat(r.entered, 'دخلت في الفترة') + (arc ? rStat(r.exited, 'خرجت في الفترة') + rStat(r.avg_stay === null ? '—' : r.avg_stay, 'متوسط مدة البقاء (يوم)') : '') + '</div>';
+  h += '<div class="card"><h3>حسب الموقع</h3>' + rTable(['الموقع','داخل الحجز','أكثر من 30 يوماً','دخلت في الفترة'].concat(arc?['خرجت في الفترة']:[]),
+    r.sites.map(function(x){ return '<tr><td>'+esc(x.name)+(x.active?'':' <span class="muted">(سابق)</span>')+'</td><td class="mono">'+x.inside+'</td><td class="mono">'+x.over30+'</td><td class="mono">'+x.entered+'</td>'+(arc?'<td class="mono">'+x.exited+'</td>':'')+'</tr>'; })) + '</div>';
+  var bs = Object.keys(r.by_status).sort();
+  if(bs.length) h += '<div class="card"><h3>حسب الحالة</h3>' + rTable(['الحالة','العدد'], bs.map(function(k){ return '<tr><td>'+statusTag(+k)+(k==='7'?' <span class="muted">(في الفترة)</span>':'')+'</td><td class="mono">'+r.by_status[k]+'</td></tr>'; })) + '</div>';
+  if(r.by_day.length) h += '<div class="card"><h3>الحركة اليومية</h3>' + rTable(['اليوم','دخول'].concat(arc?['خروج']:[]),
+    r.by_day.map(function(x){ return '<tr><td class="mono">'+esc(x.day)+'</td><td class="mono">'+x.entered+'</td>'+(arc?'<td class="mono">'+x.exited+'</td>':'')+'</tr>'; })) + '</div>';
+  if(r.oldest.length) h += '<div class="card"><h3>الأقدم داخل الحجز</h3><ul class="list">' + r.oldest.map(function(v){
+      return '<li onclick="go(\'#v/'+v.id+'\')"><div class="grow"><div class="t">'+esc(vehName(v))+'</div><div class="s">'+esc(v.site_name)+(v.impound_no?' · إيواء <span class="mono">'+esc(v.impound_no)+'</span>':'')+' · دخول '+fmtDate(v.entry_at)+'</div></div><b class="mono">'+v.days+' يوماً</b></li>'; }).join('') + '</ul></div>';
+  if(arc && r.archive){
+    var a = r.archive;
+    h += '<div class="card"><div class="row"><h3 class="grow">الأرشيف</h3><a class="btn ghost noprint" href="#list?status=7">كل المركبات التي خرجت</a></div>'
+      + '<div class="stats">' + rStat(a.total_exited, 'خرجت منذ بدء النظام', '', '#list?status=7') + rStat(a.old_archive, 'ملفات الأرشيف القديم (الدرايف)', '', '#list?site=archive&status=-1') + rStat(a.exits.length, 'خرجت في الفترة') + '</div>'
+      + (a.exits.length ? rTable(['المركبة','الموقع','الدخول','الخروج','المدة','المبلغ المسدد'], a.exits.map(function(v){
+          return '<tr style="cursor:pointer" onclick="go(\'#v/'+v.id+'\')"><td>'+esc(vehName(v))+'</td><td>'+esc(v.site_name)+'</td><td>'+fmtDate(v.entry_at)+'</td><td>'+fmtDate(v.exit_at)+'</td><td class="mono">'+(v.days===null?'—':v.days)+'</td><td class="mono">'+(v.paid===null?'—':money(v.paid))+'</td></tr>'; }))
+        : '<div class="muted">لم تخرج مركبات في هذه الفترة</div>') + '</div>';
+  }
+  return h;
+}
+
+function finReport(r){
+  var c = r.cashier, rc = r.receipts, pm = r.payments;
+  var BEAR = {vehicle:'على المركبات', establishment:'على المنشأة'}, BT = {internal:'مستفيد داخلي (موظفون)', external:'مستفيد خارجي'};
+  var h = '<div class="stats">' + rStat(money(c.total), 'تحصيل الصندوق ('+c.count+' فاتورة)', '', '#cashier')
+    + rStat(money(rc.total), 'سندات القبض ('+rc.count+')') + rStat(money(pm.total), 'المصروف ('+pm.count+' أمر)')
+    + rStat(money(r.net), 'الصافي', 'total')
+    + (pm.issued_count ? rStat(money(pm.issued_total), pm.issued_count+' أوامر بانتظار الصرف', 'warn', '#vouchers?kind=payment&status=issued') : '') + '</div>';
+  function grp(title, rows, label){
+    if(!rows.length) return '';
+    return '<div class="card"><h3>'+title+'</h3>' + rTable(['البند','العدد','المبلغ (ر.س)'], rows.map(function(x){ return '<tr><td>'+esc(label(x))+'</td><td class="mono">'+x.n+'</td><td class="mono">'+money(x.total)+'</td></tr>'; })) + '</div>';
+  }
+  h += '<div class="grid2"><div>' + grp('تحصيل الصندوق حسب طريقة الدفع', c.by_method, function(x){ return PAY[x.method] || x.method || '—'; })
+    + grp('سندات القبض حسب التصنيف', rc.by_category, function(x){ return x.category || 'بدون تصنيف'; }) + '</div><div>'
+    + grp('المصروف حسب التحمّل', pm.by_bearer, function(x){ return BEAR[x.bearer] || x.bearer; })
+    + grp('المصروف حسب المستفيد', pm.by_beneficiary, function(x){ return BT[x.btype] || x.btype; }) + '</div></div>';
+  h += '<div class="grid2"><div>' + grp('المصروف حسب التصنيف', pm.by_category, function(x){ return x.category || 'بدون تصنيف'; }) + '</div><div>'
+    + grp('المصروف حسب طريقة الدفع', pm.by_method, function(x){ return VMETHOD[x.method] || x.method; }) + '</div></div>';
+  if(pm.vehicles.length) h += '<div class="card"><h3>المصروف المحمّل على المركبات</h3>' + rTable(['المركبة','عدد الأوامر','المبلغ (ر.س)'], pm.vehicles.map(function(x){
+      return '<tr style="cursor:pointer" onclick="go(\'#v/'+x.id+'\')"><td>'+esc(vehName(x))+(x.impound_no?' <span class="muted mono">'+esc(x.impound_no)+'</span>':'')+'</td><td class="mono">'+x.n+'</td><td class="mono">'+money(x.total)+'</td></tr>'; })) + '</div>';
+  if(pm.staff.length) h += grp('المصروف للموظفين', pm.staff, function(x){ return x.name || x.username; });
+  if(c.by_day.length) h += grp('تحصيل الصندوق اليومي', c.by_day, function(x){ return x.day; });
+  var DK = {opening:'رصيد افتتاحي', trip:'مشاوير', expense:'فواتير مصروف', payment:'دفعات للسائقين', deduction:'خصومات', adjust:'تسويات', other:'أخرى'};
+  if(r.drivers.length) h += '<div class="card"><h3>حسابات السائقين (المعتمد في الفترة)</h3>' + rTable(['البند','العدد','له (دائن)','عليه (مدين)'], r.drivers.map(function(x){
+      return '<tr><td>'+esc(DK[x.kind]||x.kind)+'</td><td class="mono">'+x.n+'</td><td class="mono">'+money(x.credit)+'</td><td class="mono">'+money(x.debit)+'</td></tr>'; })) + '</div>';
+  return h;
 }
 
 /* ================= صندوق الانتظار ================= */
