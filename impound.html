@@ -153,6 +153,9 @@ details summary{cursor:pointer;font-weight:700;margin:6px 0}
 .vsign .ln b{flex:1;border-bottom:1px dotted var(--ink);min-height:20px;font-weight:500}
 .vsign .ln.sig b{min-height:34px}
 .vsign .appr{grid-column:1/-1;text-align:center;font-size:13px}
+.sigpad{position:relative;border:2px dashed var(--line);border-radius:10px;background:#fafbfc;height:120px;overflow:hidden;cursor:crosshair;touch-action:none}
+.sigpad canvas{position:absolute;inset:0;width:100%;height:100%}
+.sigpad span{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--muted);font-size:13px;pointer-events:none}
 @media(max-width:560px){.vsign{grid-template-columns:1fr}}
 @media print{
   .top,nav.tabs,.noprint,.toast{display:none!important}
@@ -803,7 +806,7 @@ function kv(k, val, mono){ return (val === null || val === undefined || val === 
 function auditLabel(a){ return {intake:'تسجيل دخول',review:'مراجعة وحفظ',edit:'تعديل',belongings:'صور مقتنيات',transfer_send:'إرسال للنقل',transfer_receive:'استلام بعد النقل',
   release_request:'إرسال المبلغ للصندوق',release_cancel:'إلغاء طلب أمر الخروج',payment:'سداد في الصندوق',exit_order:'أمر خروج',
   handover_upload:'رفع نموذج تسليم المركبة',handover_override:'اعتماد المدير لنموذج التسليم',
-  voucher_payment:'أمر صرف',voucher_receipt:'سند قبض',voucher_pay:'تنفيذ الصرف',voucher_cancel:'إلغاء سند',voucher_notes:'تعديل الملاحظات'}[a] || a; }
+  voucher_payment:'أمر صرف',voucher_receipt:'سند قبض',voucher_pay:'تنفيذ الصرف',voucher_cancel:'إلغاء سند',voucher_notes:'تعديل الملاحظات',voucher_staff_sign:'توقيع الموظف',voucher_party_sign:'توقيع الطرف الآخر (رابط)'}[a] || a; }
 function auditText(a){
   if(a.action==='review' || a.action==='edit'){ var c=a.changes||{}; return Object.keys(c).filter(function(k){return k!=='status';}).map(function(k){ return k+': '+(c[k][0]===null||c[k][0]===''?'—':c[k][0])+' ← '+(c[k][1]===null||c[k][1]===''?'—':c[k][1]); }).join(' | '); }
   if(a.action==='transfer_send') return SITES[a.changes.from]+' → '+SITES[a.changes.to];
@@ -1740,7 +1743,8 @@ function voucherList(rows, empty){
   return '<ul class="list">' + rows.map(function(v){
     var veh = v.vehicle ? (v.vehicle.plate || v.vehicle.vin || ('ملف '+v.vehicle.id)) : '';
     return '<li onclick="go(\'#vch/'+v.id+'\')" style="'+(v.status==='cancelled'?'opacity:.55':'')+'"><div class="grow"><div class="t">'
-      + '<span class="mono">'+esc(v.no)+'</span> '+esc(VK[v.kind])+' — '+esc(v.party_name)+' '+vTag(v.status)+'</div>'
+      + '<span class="mono">'+esc(v.no)+'</span> '+esc(VK[v.kind])+' — '+esc(v.party_name)+' '+vTag(v.status)
+      + (v.status!=='cancelled' ? (v.party_signed && v.staff_signed ? '<span class="tag s2">✍ موقّع من الطرفين</span>' : '<span class="tag">✍ '+((v.party_signed?1:0)+(v.staff_signed?1:0))+' من 2</span>') : '')+'</div>'
       + '<div class="s">'+fmtDate(v.voucher_date)+' · '+esc(v.purpose)+(v.category?' · '+esc(v.category):'')+(veh?' · مركبة '+esc(veh):'')
       + (v.kind==='payment' && v.cost_bearer==='establishment' ? ' · على المنشأة' : '') + (v.beneficiary_type==='internal' ? ' · موظف' : '')
       + (v.notes ? '<br>ملاحظات: '+esc(v.notes) : '') + '</div></div>'
@@ -1852,20 +1856,57 @@ function viewVoucher(V, p){
   rpc('imp_voucher', {p_id:id}).then(function(v){ renderVoucher(V, v); }).catch(function(e){ fail(V,e); });
 }
 
-/* توقيع الطرفين على السند (يظهر على الشاشة وفي الطباعة) */
+/* توقيع الطرفين على السند: الموظف يوقّع هنا، والطرف الآخر برابط يُرسل بالواتس (مثل إقرار التنازل) */
+function voucherSignUrl(v){ return location.origin + location.pathname.replace(/[^\/]*$/, '') + 'voucher-sign.html?t=' + v.sign_token; }
+function waPhone(p){ p = String(p||'').replace(/\D/g,''); if(!p) return ''; if(p.indexOf('00')===0) p = p.slice(2); if(p.indexOf('0')===0) p = '966' + p.slice(1); else if(p.indexOf('966')!==0 && p.length===9) p = '966' + p; return p; }
 function voucherSigns(v){
-  var pay = v.kind === 'payment';
-  var staff = (pay ? (v.paid_name || v.created_name) : v.created_name) || '';
-  function box(title, name){
-    return '<div class="box"><h4>'+title+'</h4>'
-      + '<div class="ln"><span>الاسم:</span><b>'+esc(name||'')+'</b></div>'
-      + '<div class="ln sig"><span>التوقيع:</span><b></b></div>'
-      + '<div class="ln"><span>التاريخ:</span><b></b></div></div>';
-  }
-  return '<div class="vsign">'
-    + (pay ? box('المستلم (المستفيد)', v.party_name) + box('المُسلِّم (المحاسب)', staff)
-           : box('الدافع', v.party_name) + box('المستلِم (المحاسب / الصندوق)', staff))
+  var pay = v.kind === 'payment', live = v.status !== 'cancelled';
+  var staffName = v.staff_signed_name || (pay ? (v.paid_name || v.created_name) : v.created_name) || '';
+  function img(sig){ return '<img src="'+sig+'" alt="التوقيع" style="max-width:100%;height:70px;object-fit:contain;display:block;margin:6px auto">'; }
+  var party = '<div class="box"><h4>'+(pay ? 'المستلم (المستفيد)' : 'الدافع')+'</h4>'
+    + '<div class="ln"><span>الاسم:</span><b>'+esc(v.party_name)+'</b></div>'
+    + (v.party_sig ? img(v.party_sig) + '<div class="muted" style="text-align:center">✓ وقّع إلكترونياً — '+fmtDT(v.party_signed_at)+'</div>'
+       : '<div class="ln sig"><span>التوقيع:</span><b></b></div>'
+         + (live ? '<div class="noprint" style="margin-top:10px"><div class="muted" style="margin-bottom:6px">يُرسل له رابط يوقّع منه بإصبعه من جواله:</div>'
+           + '<div class="row"><input id="vsPh" class="grow mono" inputmode="tel" placeholder="جوال '+(pay?'المستفيد':'الدافع')+'" value="'+esc(v.party_phone||'')+'" style="border:1px solid var(--line);border-radius:9px;padding:9px 10px;min-width:120px">'
+           + '<button class="btn ok" id="vsWa">📱 إرسال واتساب</button><button class="btn ghost" id="vsCopy">📋 نسخ الرابط</button></div></div>' : ''))
+    + '</div>';
+  var staff = '<div class="box"><h4>'+(pay ? 'المُسلِّم (المحاسب)' : 'المستلِم (المحاسب / الصندوق)')+'</h4>'
+    + '<div class="ln"><span>الاسم:</span><b>'+esc(staffName)+'</b></div>'
+    + (v.staff_sig ? img(v.staff_sig) + '<div class="muted" style="text-align:center">✓ '+fmtDT(v.staff_signed_at)+'</div>'
+       : '<div class="ln sig"><span>التوقيع:</span><b></b></div>'
+         + (live && v.can_staff_sign ? '<div class="noprint" style="margin-top:10px"><div class="sigpad" id="vsPad"><span id="vsHint">وقّع هنا ☝</span><canvas id="vsCan"></canvas></div>'
+           + '<div class="row" style="margin-top:6px"><button class="btn" id="vsSign">✍ اعتماد توقيعي</button><a href="#" class="muted" id="vsClear">مسح</a></div></div>' : ''))
+    + '</div>';
+  return '<div class="vsign">' + party + staff
     + '<div class="appr">اعتماد المدير: <span style="display:inline-block;min-width:180px;border-bottom:1px dotted var(--ink)">&nbsp;</span></div></div>';
+}
+function bindVoucherSigns(v){
+  var pay = v.kind === 'payment', url = voucherSignUrl(v);
+  if($('vsWa')) $('vsWa').onclick = function(){
+    var ph = waPhone($('vsPh').value);
+    var msg = 'السلام عليكم، مؤسسة الصميل — مركز إيواء المركبات.\nيرجى مراجعة '+(pay?'أمر الصرف':'سند القبض')+' رقم '+v.no+' بمبلغ '+vMoney(v.amount)+' ريال والتوقيع عليه إلكترونياً عبر الرابط:\n' + url;
+    window.open('https://wa.me/' + ph + '?text=' + encodeURIComponent(msg), '_blank');
+  };
+  if($('vsCopy')) $('vsCopy').onclick = function(){ (navigator.clipboard ? navigator.clipboard.writeText(url) : Promise.reject()).then(function(){ toast('📋 نُسخ رابط التوقيع'); }, function(){ window.prompt('انسخ الرابط:', url); }); };
+  if(!$('vsCan')) return;
+  var pad = $('vsPad'), c = $('vsCan'), ctx, drawn = false, on = false, lx = 0, ly = 0;
+  c.width = pad.offsetWidth; c.height = pad.offsetHeight; ctx = c.getContext('2d');
+  ctx.strokeStyle = '#07073a'; ctx.lineWidth = 2.5; ctx.lineCap = 'round';
+  function pos(e){ var r = c.getBoundingClientRect(), t = e.touches ? e.touches[0] : e; return {x:t.clientX - r.left, y:t.clientY - r.top}; }
+  function st(e){ e.preventDefault(); on = true; var p = pos(e); lx = p.x; ly = p.y; $('vsHint').style.display = 'none'; }
+  function mv(e){ e.preventDefault(); if(!on) return; var p = pos(e); ctx.beginPath(); ctx.moveTo(lx,ly); ctx.lineTo(p.x,p.y); ctx.stroke(); lx = p.x; ly = p.y; drawn = true; }
+  function en(e){ e.preventDefault(); on = false; }
+  ['mousedown','touchstart'].forEach(function(n){ c.addEventListener(n, st, {passive:false}); });
+  ['mousemove','touchmove'].forEach(function(n){ c.addEventListener(n, mv, {passive:false}); });
+  ['mouseup','mouseleave','touchend'].forEach(function(n){ c.addEventListener(n, en, {passive:false}); });
+  $('vsClear').onclick = function(e){ e.preventDefault(); ctx.clearRect(0,0,c.width,c.height); drawn = false; $('vsHint').style.display = ''; };
+  $('vsSign').onclick = function(){
+    if(!drawn){ toast('وقّع أولاً في المربع'); return; }
+    var btn = this; btn.disabled = true;
+    rpc('imp_voucher_staff_sign', {p_id:v.id, p_sig:c.toDataURL('image/png')}).then(function(){ toast('✓ حُفظ توقيعك'); viewVoucher($('view'), [v.id]); })
+      .catch(function(e){ btn.disabled = false; toast(e.message, 4000); });
+  };
 }
 
 function renderVoucher(V, v){
@@ -1905,6 +1946,7 @@ function renderVoucher(V, v){
       return '<tr><td>'+fmtDT(a.at)+'</td><td>'+esc(a.username)+'</td><td>'+esc(auditLabel(a.action))+'</td><td class="muted" style="font-size:12px">'+esc(auditText(a))+'</td></tr>'; }).join('') + '</table></details></div>';
   }
   V.innerHTML = h;
+  bindVoucherSigns(v);
   function act(fn, args){ return rpc(fn, Object.assign({p_id:v.id}, args)).then(function(n){ VPEND.at = 0; toast('✓ تم'); viewVoucher(V, [v.id]); })
     .catch(function(e){ $('vaMsg').innerHTML = '<div class="msg err">'+esc(e.message)+'</div>'; }); }
   $('vnSave').onclick = function(){ rpc('imp_voucher_notes', {p_id:v.id, p_notes:$('vnNotes').value}).then(function(){ toast('✓ حُفظت الملاحظات'); viewVoucher(V, [v.id]); })

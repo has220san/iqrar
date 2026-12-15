@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<meta name="robots" content="noindex"/>
+<title>توقيع سند — مؤسسة الصميل</title>
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;900&display=swap" rel="stylesheet"/>
+<style>
+  * { box-sizing:border-box; margin:0; padding:0; }
+  body { font-family:'Cairo',sans-serif; background:#f4f6f9; color:#1e2a3a; }
+  .wrap { max-width:640px; margin:0 auto; padding:0 0 40px; }
+  .hdr { background:#1a3a5c; color:white; padding:20px 24px; text-align:center; }
+  .hdr h1 { font-size:1.15rem; font-weight:900; margin-bottom:4px; }
+  .hdr p { font-size:0.8rem; color:#a8c0d8; }
+  .card { background:white; margin:16px; border-radius:12px; overflow:hidden; box-shadow:0 2px 12px rgba(26,58,92,0.08); }
+  .card-title { background:#1a3a5c; color:white; padding:10px 18px; font-size:0.9rem; font-weight:700; }
+  .card-body { padding:14px 18px; }
+  .row { display:flex; padding:6px 0; border-bottom:1px solid #eef1f5; font-size:0.92rem; gap:8px; }
+  .row:last-child { border-bottom:none; }
+  .row .lbl { color:#6b7a8d; width:120px; flex-shrink:0; }
+  .row .val { font-weight:700; }
+  .amount { text-align:center; font-size:1.6rem; font-weight:900; color:#1a3a5c; padding:8px 0 2px; }
+  .words { text-align:center; color:#6b7a8d; font-size:0.85rem; }
+  .sig-section { margin:16px; background:white; border-radius:12px; padding:18px; box-shadow:0 2px 12px rgba(26,58,92,0.08); }
+  .sig-section h3 { font-size:1rem; color:#1a3a5c; margin-bottom:6px; }
+  .sig-section p { font-size:0.84rem; color:#6b7a8d; margin-bottom:12px; line-height:1.8; }
+  .sig-pad { border:2px dashed #c0cad6; border-radius:10px; background:#fafbfc; height:160px; position:relative; overflow:hidden; cursor:crosshair; touch-action:none; }
+  .sig-pad canvas { position:absolute; inset:0; width:100%; height:100%; }
+  .sig-hint { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; color:#9aa7b5; font-size:0.9rem; pointer-events:none; }
+  .clear-btn { margin-top:8px; font-size:0.8rem; color:#6b7a8d; cursor:pointer; text-decoration:underline; display:inline-block; }
+  .btn { width:calc(100% - 32px); margin:0 16px 16px; padding:16px; background:#1e7e4a; color:white; border:none; border-radius:10px; font-family:'Cairo',sans-serif; font-size:1.05rem; font-weight:700; cursor:pointer; }
+  .btn:disabled { background:#9aa7b5; cursor:not-allowed; }
+  .stamp { background:#e8f5e9; border:2px solid #1e7e4a; border-radius:12px; padding:22px; margin:16px; text-align:center; }
+  .stamp .icon { font-size:2.5rem; }
+  .stamp h2 { color:#1e7e4a; margin:8px 0; }
+  .stamp p { color:#444; font-size:0.88rem; line-height:1.9; }
+  .msg { text-align:center; padding:50px 20px; color:#6b7a8d; }
+  .msg h2 { color:#1a3a5c; margin:10px 0; }
+  .err { background:#fdecea; color:#a1261b; border-radius:8px; padding:10px 14px; margin:0 16px 12px; font-size:0.88rem; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="hdr">
+    <h1>مؤسسة الصميل — مركز إيواء المركبات</h1>
+    <p>توقيع إلكتروني على سند</p>
+  </div>
+  <div id="content"><div class="msg">⏳ جارٍ تحميل السند...</div></div>
+</div>
+<script>
+var API_URL = 'https://bneybvopomufbrsxvgde.supabase.co';
+var API_KEY = 'sb_publishable_pZG6Rhxqo48NiquYHwcVxA_MZccyJud';
+var T = new URLSearchParams(location.search).get('t') || '';
+var V = null, drawn = false;
+var METHOD = {cash:'نقداً', transfer:'تحويل بنكي', card:'شبكة / بطاقة', cheque:'شيك'};
+
+function rpc(fn, args){
+  return fetch(API_URL + '/rest/v1/rpc/' + fn, {method:'POST',
+      headers:{'apikey':API_KEY,'Authorization':'Bearer '+API_KEY,'Content-Type':'application/json'}, body:JSON.stringify(args)})
+    .catch(function(){ throw new Error('لا يوجد اتصال بالشبكة'); })
+    .then(function(r){ return r.text().then(function(t){ var j = null; try { j = t ? JSON.parse(t) : null; } catch(e){}
+      if(!r.ok) throw new Error((j && j.message) || 'تعذّر الاتصال بالخادم'); return j; }); });
+}
+function esc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+function money(n){ return Number(n||0).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2}); }
+function $(id){ return document.getElementById(id); }
+function show(h){ $('content').innerHTML = h; }
+function when(t){ return t ? new Date(t).toLocaleString('ar-SA') : ''; }
+
+function load(){
+  if(!T){ show('<div class="msg"><div style="font-size:3rem">⚠️</div><h2>رابط غير صالح</h2></div>'); return; }
+  rpc('imp_voucher_public', {p_sign:T}).then(function(v){
+    V = v;
+    if(v.status === 'cancelled') return show('<div class="msg"><div style="font-size:3rem">⛔</div><h2>هذا السند ملغى</h2><p>رقم '+esc(v.no)+'</p></div>');
+    if(v.party_signed) return signed(v.party_signed_at, true);
+    render();
+  }).catch(function(e){ show('<div class="msg"><div style="font-size:3rem">⚠️</div><h2>'+esc(e.message)+'</h2></div>'); });
+}
+
+function render(){
+  var v = V, pay = v.kind === 'payment';
+  show('<div class="card"><div class="card-title">'+(pay ? '📤 أمر صرف' : '📥 سند قبض')+' رقم '+esc(v.no)+'</div><div class="card-body">'
+    + '<div class="amount">'+money(v.amount)+' ريال</div><div class="words">'+(pay ? 'مبلغ مصروف لك من المؤسسة' : 'مبلغ استلمته المؤسسة منك')+'</div>'
+    + '</div></div>'
+    + '<div class="card"><div class="card-title">📋 بيانات السند</div><div class="card-body">'
+    + '<div class="row"><span class="lbl">التاريخ</span><span class="val">'+esc(v.date)+'</span></div>'
+    + '<div class="row"><span class="lbl">'+(pay ? 'اصرفوا إلى' : 'استلمنا من')+'</span><span class="val">'+esc(v.party_name)+'</span></div>'
+    + '<div class="row"><span class="lbl">'+(pay ? 'وذلك مقابل' : 'وذلك عن')+'</span><span class="val">'+esc(v.purpose)+'</span></div>'
+    + '<div class="row"><span class="lbl">طريقة الدفع</span><span class="val">'+esc(METHOD[v.method] || v.method)+(v.reference ? ' — '+esc(v.reference) : '')+'</span></div>'
+    + (v.vehicle ? '<div class="row"><span class="lbl">المركبة</span><span class="val">'+esc(v.vehicle)+'</span></div>' : '')
+    + (v.notes ? '<div class="row"><span class="lbl">ملاحظات</span><span class="val" style="white-space:pre-wrap">'+esc(v.notes)+'</span></div>' : '')
+    + '<div class="row"><span class="lbl">الموظف</span><span class="val">'+esc(v.staff_name)+'</span></div>'
+    + '</div></div>'
+    + '<div class="sig-section"><h3>✍️ توقيعك '+(pay ? 'كمستلم للمبلغ' : 'كدافع للمبلغ')+'</h3>'
+    + '<p>بتوقيعك أدناه تُقرّ بأنك '+esc(v.party_name)+' وأنك '+(pay ? 'استلمت' : 'سلّمت')+' مبلغ '+money(v.amount)+' ريال وفق البيانات أعلاه.</p>'
+    + '<div class="sig-pad" id="pad"><span class="sig-hint" id="hint">وقّع هنا بإصبعك ☝</span><canvas id="can"></canvas></div>'
+    + '<span class="clear-btn" id="clr">مسح التوقيع</span></div>'
+    + '<div id="err"></div><button class="btn" id="go">✅ أوافق وأوقّع على السند</button>');
+  initPad();
+  $('go').onclick = submit;
+}
+
+function initPad(){
+  var pad = $('pad'), c = $('can'), ctx, on = false, lx = 0, ly = 0;
+  c.width = pad.offsetWidth; c.height = pad.offsetHeight; ctx = c.getContext('2d');
+  ctx.strokeStyle = '#1a3a5c'; ctx.lineWidth = 2.5; ctx.lineCap = 'round';
+  function pos(e){ var r = c.getBoundingClientRect(), t = e.touches ? e.touches[0] : e; return {x:t.clientX - r.left, y:t.clientY - r.top}; }
+  function st(e){ e.preventDefault(); on = true; var p = pos(e); lx = p.x; ly = p.y; $('hint').style.display = 'none'; }
+  function mv(e){ e.preventDefault(); if(!on) return; var p = pos(e); ctx.beginPath(); ctx.moveTo(lx,ly); ctx.lineTo(p.x,p.y); ctx.stroke(); lx = p.x; ly = p.y; drawn = true; }
+  function en(e){ e.preventDefault(); on = false; }
+  ['mousedown','touchstart'].forEach(function(n){ c.addEventListener(n, st, {passive:false}); });
+  ['mousemove','touchmove'].forEach(function(n){ c.addEventListener(n, mv, {passive:false}); });
+  ['mouseup','mouseleave','touchend'].forEach(function(n){ c.addEventListener(n, en, {passive:false}); });
+  $('clr').onclick = function(){ ctx.clearRect(0,0,c.width,c.height); drawn = false; $('hint').style.display = 'flex'; };
+}
+
+function submit(){
+  if(!drawn){ $('err').innerHTML = '<div class="err">الرجاء التوقيع أولاً في المربع</div>'; return; }
+  var b = $('go'); b.disabled = true; b.textContent = '⏳ جارٍ التسجيل...';
+  rpc('imp_voucher_party_sign', {p_sign:T, p_sig:$('can').toDataURL('image/png')}).then(function(r){ signed(r.at, false); })
+    .catch(function(e){ b.disabled = false; b.textContent = '✅ أوافق وأوقّع على السند'; $('err').innerHTML = '<div class="err">'+esc(e.message)+'</div>'; });
+}
+
+function signed(at, before){
+  show('<div class="stamp"><div class="icon">✅</div><h2>'+(before ? 'هذا السند موقّع مسبقاً' : 'تم التوقيع بنجاح')+'</h2>'
+    + '<p>'+(before ? '' : 'شكراً لك. تم تسجيل توقيعك على السند إلكترونياً.<br>')
+    + 'رقم السند: <strong>'+esc(V.no)+'</strong><br>المبلغ: <strong>'+money(V.amount)+' ريال</strong><br>وقت التوقيع: '+esc(when(at))+'</p></div>');
+}
+
+load();
+</script>
+</body>
+</html>
