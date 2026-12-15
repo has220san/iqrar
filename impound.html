@@ -432,6 +432,7 @@ function tabs(){
   if(can()) t.push(['#staff','الموظفون']);
   var cur = (location.hash||'#dash').split('/')[0].split('?')[0];
   if(cur==='#vnew' || cur==='#vch') cur = '#vouchers';
+  if(cur==='#daEdit' || cur==='#acct') cur = '#accounts';
   $('tabs').innerHTML = t.map(function(x){ return '<a href="'+x[0]+'" class="'+(x[0]===cur?'on':'')+'" id="tab_'+x[0].slice(1)+'">'+x[1]+'</a>'; }).join('');
 }
 
@@ -446,7 +447,7 @@ function route(){
            '#v':viewVehicle,'#drivers':viewDrivers,'#staff':viewStaff,'#outbox':viewOutbox,
            '#release':viewReleaseQueue,'#cashier':viewCashier,'#print':viewPrint,
            '#accounts':viewAccounts,'#acct':viewAcct,'#daNew':viewDaNew,
-           '#vouchers':viewVouchers,'#vnew':viewVoucherNew,'#vch':viewVoucher,'#reports':viewReports}[p[0].split('?')[0]] || viewDash;
+           '#vouchers':viewVouchers,'#vnew':viewVoucherNew,'#vch':viewVoucher,'#reports':viewReports,'#daEdit':viewDaEdit}[p[0].split('?')[0]] || viewDash;
   if(ME.role === 'driver' && r !== viewAcct && r !== viewDaNew && r !== viewOutbox) r = viewAcct;
   r(V, p.slice(1));
 }
@@ -1257,14 +1258,18 @@ function viewAcct(V, args){
     var base = '#acct' + (did ? '/' + did : '');
     var months = st.months.slice(); if(months.indexOf(todayISO().slice(0,7)) < 0) months.unshift(todayISO().slice(0,7));
     var run = +st.opening, sumD = 0, sumC = 0, isAcc = ME.role !== 'driver';
+    DA_ENT = {};
     var rows = st.entries.map(function(e){
+      DA_ENT[e.id] = Object.assign({driver_id: st.driver.id, back: location.hash}, e);
       var counts = e.status === 'approved';
       if(counts){ run += (+e.credit) - (+e.debit); sumD += +e.debit; sumC += +e.credit; }
       var st2 = e.status !== 'approved' ? ' <span class="tag '+(e.status==='pending'?'s1':'s7')+'">'+DA_STATUS[e.status]+'</span>' : '';
       return '<tr style="'+(e.status==='rejected'?'opacity:.5;text-decoration:line-through':'')+'"><td class="mono">'+esc(e.entry_date.slice(5))+'</td>'
         + '<td><span class="tag">'+esc(DA_KIND[e.kind])+'</span> '+esc(daDesc(e))+st2
         + (e.review_note ? '<div class="s muted">'+esc(e.review_note)+'</div>' : '') + (e.needs_review && isAcc ? '<div class="s" style="color:var(--amber)">'+esc(e.notes||'يحتاج تدقيق')+'</div>' : '')
-        + (e.photos && e.photos.length ? ' <a href="#" onclick="daPhotos(this);return false" data-p="'+esc(JSON.stringify(e.photos))+'">📎</a>' : '') + '</td>'
+        + (e.photos && e.photos.length ? ' <a href="#" onclick="daPhotos(this);return false" data-p="'+esc(JSON.stringify(e.photos))+'">📎</a>' : '')
+        + (isAcc && e.edited_at ? ' <span class="tag legacy" title="'+esc((e.edited_by||'')+' — '+fmtDT(e.edited_at))+'">عُدّل</span>' : '')
+        + (isAcc && e.status !== 'rejected' ? ' <a class="noprint" href="#daEdit/'+e.id+'" title="تعديل القيد">✎ تعديل</a>' : '') + '</td>'
         + '<td class="mono">'+(+e.debit ? money(e.debit) : '')+'</td><td class="mono">'+(+e.credit ? money(e.credit) : '')+'</td>'
         + '<td class="mono">'+(counts ? money(run) : '')+'</td></tr>';
     }).join('');
@@ -1288,6 +1293,45 @@ function viewAcct(V, args){
       + '<p class="muted" style="margin-top:8px">الرصيد الموجب مستحق للسائق، والسالب عليه.</p></div>';
     $('daM').onchange = function(){ go(base + '?m=' + this.value); };
   }).catch(function(e){ fail(V,e); });
+}
+
+/* ===== تعديل قيد في كشف السائق (المحاسب والمدير) ===== */
+var DA_ENT = {};
+function viewDaEdit(V, args){
+  if(!can('accountant')) return fail(V, new Error('تعديل الكشوف للمحاسب والمدير'));
+  var e = DA_ENT[parseInt(args[0],10)];
+  if(!e){ go('#accounts'); return; }
+  var amt = (e.kind === 'payment' || e.kind === 'deduction') ? +e.debit : (+e.credit || -e.debit);
+  var kinds = Object.keys(DA_KIND).map(function(k){ return '<option value="'+k+'"'+(k===e.kind?' selected':'')+'>'+DA_KIND[k]+'</option>'; }).join('');
+  function f(id, label, val, attrs){ return '<div class="field grow"><label>'+label+'</label><input id="'+id+'" value="'+esc(val==null?'':val)+'" '+(attrs||'')+'></div>'; }
+  V.innerHTML = '<div class="card"><div class="row"><h2 class="grow" style="margin:0">تعديل قيد رقم <span class="mono">'+e.id+'</span></h2><a class="btn ghost" href="'+esc(e.back)+'">← الكشف</a></div>'
+    + '<p class="muted" style="margin:6px 0 12px">الحالة: '+esc(DA_STATUS[e.status])+' — لا تتغيّر بالتعديل. كل تعديل يُسجَّل باسمك مع القيم السابقة.</p>'
+    + '<div class="row"><div class="field grow"><label>النوع</label><select id="deK">'+kinds+'</select></div>' + f('deD','التاريخ',e.entry_date,'type="date"')
+    + f('deA','المبلغ',amt,'class="mono" inputmode="decimal"') + '</div>'
+    + '<div class="muted" id="deHint" style="margin:-6px 0 10px"></div>'
+    + '<div class="row">' + f('deDesc','البيان',e.description) + f('deP','اللوحة',e.plate) + '</div>'
+    + '<div class="row">' + f('deFrom','من',e.from_place) + f('deTo','إلى',e.to_place) + '</div>'
+    + '<div class="row">' + f('deV','المورد',e.vendor) + f('deI','رقم الفاتورة',e.invoice_no,'class="mono"') + '</div>'
+    + '<div class="field"><label>ملاحظات</label><textarea id="deN">'+esc(e.notes||'')+'</textarea></div>'
+    + '<div id="deMsg"></div><button class="btn big" id="deSave">حفظ التعديل</button></div>'
+    + '<div class="card"><details id="deHist"><summary>سجل هذا القيد</summary><div class="muted">جارٍ التحميل…</div></details></div>';
+  function hint(){ var k = $('deK').value; $('deHint').textContent = (k==='payment'||k==='deduction') ? 'يُسجَّل في «مدين (عليه)».' : (k==='opening'||k==='adjust') ? 'موجب = له (دائن)، سالب = عليه (مدين).' : 'يُسجَّل في «دائن (له)».'; }
+  $('deK').onchange = hint; hint();
+  $('deSave').onclick = function(){
+    var btn = this; btn.disabled = true;
+    rpc('imp_da_edit', {p_id:e.id, p_data:{kind:$('deK').value, entry_date:$('deD').value, amount:$('deA').value, description:$('deDesc').value,
+        plate:$('deP').value, from_place:$('deFrom').value, to_place:$('deTo').value, vendor:$('deV').value, invoice_no:$('deI').value, notes:$('deN').value}})
+      .then(function(r){ toast(r.changed ? '✓ عُدّل القيد' : 'لا تغيير'); location.hash = e.back; })
+      .catch(function(x){ btn.disabled = false; $('deMsg').innerHTML = '<div class="msg err">'+esc(x.message)+'</div>'; });
+  };
+  rpc('imp_da_history', {p_id:e.id}).then(function(h){
+    var L = {da_submit:'تسجيل',da_approve:'اعتماد',da_reject:'رفض/إلغاء',da_checked:'تدقيق',da_edit:'تعديل'};
+    var F = {kind:'النوع',entry_date:'التاريخ',description:'البيان',debit:'مدين',credit:'دائن',plate:'اللوحة',from_place:'من',to_place:'إلى',vendor:'المورد',invoice_no:'رقم الفاتورة',notes:'ملاحظات'};
+    $('deHist').innerHTML = '<summary>سجل هذا القيد ('+h.length+')</summary>' + (h.length ? '<table class="t">' + h.map(function(a){
+      var d = a.action === 'da_edit' ? Object.keys(a.changes.diff||{}).map(function(k){ var v = a.changes.diff[k]; return (F[k]||k)+': '+(v[0]===''||v[0]==null?'—':(k==='kind'?DA_KIND[v[0]]:v[0]))+' ← '+(v[1]===''||v[1]==null?'—':(k==='kind'?DA_KIND[v[1]]:v[1])); }).join(' | ')
+            : (a.changes.note || (a.changes.amount != null ? money(a.changes.amount) : ''));
+      return '<tr><td>'+fmtDT(a.at)+'</td><td>'+esc(a.username)+'</td><td>'+esc(L[a.action]||a.action)+'</td><td class="muted" style="font-size:12px">'+esc(d)+'</td></tr>'; }).join('') + '</table>' : '<div class="muted">لا يوجد</div>');
+  }).catch(function(){});
 }
 
 /* ===== قراءة باركود الفاتورة ===== */
