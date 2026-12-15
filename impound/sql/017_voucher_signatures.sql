@@ -110,3 +110,20 @@ begin
 end $$;
 grant execute on function public.imp_voucher_public(text) to anon, authenticated;
 grant execute on function public.imp_voucher_party_sign(text, text) to anon, authenticated;
+
+-- ---------- توقيع الطرف الآخر على جهاز المؤسسة (أمام الموظف) ----------
+create or replace function public.imp_voucher_party_sign_here(p_token text, p_id bigint, p_sig text) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare s public.imp_staff; v public.imp_vouchers;
+begin
+  s := public.imp_me(p_token);
+  select * into v from imp_vouchers where id = p_id for update;
+  if not found or not public.imp_voucher_can_see(s, v) then raise exception 'NOT_ALLOWED'; end if;
+  if v.status = 'cancelled' then raise exception 'السند ملغى'; end if;
+  if v.party_sig is not null then raise exception 'تم التوقيع على هذا السند من قبل'; end if;
+  if not public.imp_sig_ok(p_sig) then raise exception 'التوقيع غير صالح، وقّع مرة أخرى'; end if;
+  update imp_vouchers set party_sig = p_sig, party_signed_at = now() where id = v.id returning * into v;
+  insert into imp_audit(vehicle_id,voucher_id,username,action,changes)
+  values (v.vehicle_id, v.id, s.username, 'voucher_party_sign', jsonb_build_object('name', v.party_name, 'on_device', true));
+  return jsonb_build_object('ok', true, 'at', v.party_signed_at);
+end $$;

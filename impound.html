@@ -806,7 +806,7 @@ function kv(k, val, mono){ return (val === null || val === undefined || val === 
 function auditLabel(a){ return {intake:'تسجيل دخول',review:'مراجعة وحفظ',edit:'تعديل',belongings:'صور مقتنيات',transfer_send:'إرسال للنقل',transfer_receive:'استلام بعد النقل',
   release_request:'إرسال المبلغ للصندوق',release_cancel:'إلغاء طلب أمر الخروج',payment:'سداد في الصندوق',exit_order:'أمر خروج',
   handover_upload:'رفع نموذج تسليم المركبة',handover_override:'اعتماد المدير لنموذج التسليم',
-  voucher_payment:'أمر صرف',voucher_receipt:'سند قبض',voucher_pay:'تنفيذ الصرف',voucher_cancel:'إلغاء سند',voucher_notes:'تعديل الملاحظات',voucher_staff_sign:'توقيع الموظف',voucher_party_sign:'توقيع الطرف الآخر (رابط)'}[a] || a; }
+  voucher_payment:'أمر صرف',voucher_receipt:'سند قبض',voucher_pay:'تنفيذ الصرف',voucher_cancel:'إلغاء سند',voucher_notes:'تعديل الملاحظات',voucher_staff_sign:'توقيع الموظف',voucher_party_sign:'توقيع الطرف الآخر'}[a] || a; }
 function auditText(a){
   if(a.action==='review' || a.action==='edit'){ var c=a.changes||{}; return Object.keys(c).filter(function(k){return k!=='status';}).map(function(k){ return k+': '+(c[k][0]===null||c[k][0]===''?'—':c[k][0])+' ← '+(c[k][1]===null||c[k][1]===''?'—':c[k][1]); }).join(' | '); }
   if(a.action==='transfer_send') return SITES[a.changes.from]+' → '+SITES[a.changes.to];
@@ -819,6 +819,7 @@ function auditText(a){
   if(a.action==='voucher_pay') return VMETHOD[a.changes.method] + (a.changes.reference ? ' · ' + a.changes.reference : '');
   if(a.action==='voucher_cancel') return a.changes.reason;
   if(a.action==='voucher_notes') return (a.changes.notes[0]||'—') + ' ← ' + (a.changes.notes[1]||'—');
+  if(a.action==='voucher_party_sign') return a.changes.on_device ? 'على جهاز المؤسسة' : 'برابط الواتس';
   return '';
 }
 
@@ -1869,7 +1870,10 @@ function voucherSigns(v){
        : '<div class="ln sig"><span>التوقيع:</span><b></b></div>'
          + (live ? '<div class="noprint" style="margin-top:10px"><div class="muted" style="margin-bottom:6px">يُرسل له رابط يوقّع منه بإصبعه من جواله:</div>'
            + '<div class="row"><input id="vsPh" class="grow mono" inputmode="tel" placeholder="جوال '+(pay?'المستفيد':'الدافع')+'" value="'+esc(v.party_phone||'')+'" style="border:1px solid var(--line);border-radius:9px;padding:9px 10px;min-width:120px">'
-           + '<button class="btn ok" id="vsWa">📱 إرسال واتساب</button><button class="btn ghost" id="vsCopy">📋 نسخ الرابط</button></div></div>' : ''))
+           + '<button class="btn ok" id="vsWa">📱 إرسال واتساب</button><button class="btn ghost" id="vsCopy">📋 نسخ الرابط</button></div>'
+           + '<div class="muted" style="margin:10px 0 6px">أو يوقّع الآن على هذا الجهاز:</div>'
+           + '<div class="sigpad" id="vpPad"><span id="vpHint">توقيع '+(pay?'المستفيد':'الدافع')+' هنا ☝</span><canvas id="vpCan"></canvas></div>'
+           + '<div class="row" style="margin-top:6px"><button class="btn" id="vpSign">✍ اعتماد توقيع '+(pay?'المستفيد':'الدافع')+'</button><a href="#" class="muted" id="vpClear">مسح</a></div></div>' : ''))
     + '</div>';
   var staff = '<div class="box"><h4>'+(pay ? 'المُسلِّم (المحاسب)' : 'المستلِم (المحاسب / الصندوق)')+'</h4>'
     + '<div class="ln"><span>الاسم:</span><b>'+esc(staffName)+'</b></div>'
@@ -1889,22 +1893,26 @@ function bindVoucherSigns(v){
     window.open('https://wa.me/' + ph + '?text=' + encodeURIComponent(msg), '_blank');
   };
   if($('vsCopy')) $('vsCopy').onclick = function(){ (navigator.clipboard ? navigator.clipboard.writeText(url) : Promise.reject()).then(function(){ toast('📋 نُسخ رابط التوقيع'); }, function(){ window.prompt('انسخ الرابط:', url); }); };
-  if(!$('vsCan')) return;
-  var pad = $('vsPad'), c = $('vsCan'), ctx, drawn = false, on = false, lx = 0, ly = 0;
+  sigPad('vs', function(sig){ return rpc('imp_voucher_staff_sign', {p_id:v.id, p_sig:sig}); }, '✓ حُفظ توقيعك', v);
+  sigPad('vp', function(sig){ return rpc('imp_voucher_party_sign_here', {p_id:v.id, p_sig:sig}); }, '✓ حُفظ توقيع '+(pay?'المستفيد':'الدافع'), v);
+}
+function sigPad(pre, save, okMsg, v){
+  if(!$(pre+'Can')) return;
+  var pad = $(pre+'Pad'), c = $(pre+'Can'), ctx, drawn = false, on = false, lx = 0, ly = 0;
   c.width = pad.offsetWidth; c.height = pad.offsetHeight; ctx = c.getContext('2d');
   ctx.strokeStyle = '#07073a'; ctx.lineWidth = 2.5; ctx.lineCap = 'round';
   function pos(e){ var r = c.getBoundingClientRect(), t = e.touches ? e.touches[0] : e; return {x:t.clientX - r.left, y:t.clientY - r.top}; }
-  function st(e){ e.preventDefault(); on = true; var p = pos(e); lx = p.x; ly = p.y; $('vsHint').style.display = 'none'; }
+  function st(e){ e.preventDefault(); on = true; var p = pos(e); lx = p.x; ly = p.y; $(pre+'Hint').style.display = 'none'; }
   function mv(e){ e.preventDefault(); if(!on) return; var p = pos(e); ctx.beginPath(); ctx.moveTo(lx,ly); ctx.lineTo(p.x,p.y); ctx.stroke(); lx = p.x; ly = p.y; drawn = true; }
   function en(e){ e.preventDefault(); on = false; }
   ['mousedown','touchstart'].forEach(function(n){ c.addEventListener(n, st, {passive:false}); });
   ['mousemove','touchmove'].forEach(function(n){ c.addEventListener(n, mv, {passive:false}); });
   ['mouseup','mouseleave','touchend'].forEach(function(n){ c.addEventListener(n, en, {passive:false}); });
-  $('vsClear').onclick = function(e){ e.preventDefault(); ctx.clearRect(0,0,c.width,c.height); drawn = false; $('vsHint').style.display = ''; };
-  $('vsSign').onclick = function(){
+  $(pre+'Clear').onclick = function(e){ e.preventDefault(); ctx.clearRect(0,0,c.width,c.height); drawn = false; $(pre+'Hint').style.display = ''; };
+  $(pre+'Sign').onclick = function(){
     if(!drawn){ toast('وقّع أولاً في المربع'); return; }
     var btn = this; btn.disabled = true;
-    rpc('imp_voucher_staff_sign', {p_id:v.id, p_sig:c.toDataURL('image/png')}).then(function(){ toast('✓ حُفظ توقيعك'); viewVoucher($('view'), [v.id]); })
+    save(c.toDataURL('image/png')).then(function(){ toast(okMsg); viewVoucher($('view'), [v.id]); })
       .catch(function(e){ btn.disabled = false; toast(e.message, 4000); });
   };
 }
