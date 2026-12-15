@@ -75,7 +75,7 @@ function issueImpoundInvoice_(b) {
       if (amount <= 0) throw new Error('مبلغ الطلب غير صالح');
 
       const plate = String(v.plate || v.vin || ('إيواء ' + (v.impound_no || relId))).trim();
-      const notes = ['إيواء رقم ' + (v.impound_no || '—'), 'طلب إطلاق ' + relId, note]
+      const notes = ['إيواء رقم ' + (v.impound_no || '—'), 'طلب أمر خروج ' + relId, note]
                       .filter(Boolean).join(' — ');
 
       number = nextInvoiceNumber_();
@@ -114,7 +114,7 @@ function issueImpoundInvoice_(b) {
     } catch (err) {
       // أُلغي الطلب بين القراءة والسداد: تُلغى الفاتورة حتى لا تبقى معلّقة
       if (/أُلغي/.test(String(err.message))) {
-        cancelImpoundNq_(number, 'أُلغي طلب الإطلاق في نظام الإيواء', me.name);
+        cancelImpoundNq_(number, 'أُلغي طلب أمر الخروج في نظام الإيواء', me.name);
         props.deleteProperty(key);
       }
       throw err;

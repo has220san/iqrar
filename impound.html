@@ -166,7 +166,7 @@ var MAX_PHOTO_BYTES = 300 * 1024;
 var GPS_MAX_M = 10;
 
 var ROLE_NAMES = {manager:'المدير',guard:'حارس الإيواء',data_entry:'مدخل البيانات',reception:'الاستقبال',accountant:'المحاسب',dhahban:'موظف ذهبان',driver:'سائق'};
-var STATUS = {1:'بانتظار المراجعة',2:'مكتملة البيانات',3:'في النقل',4:'طلب إطلاق',5:'مدفوعة',6:'إذن منتهٍ',7:'خرجت'};
+var STATUS = {1:'بانتظار المراجعة',2:'مكتملة البيانات',3:'في النقل',4:'طلب أمر خروج',5:'مدفوعة',6:'إذن منتهٍ',7:'خرجت'};
 var KIND = {police_doc:'ورقة الإيواء',front:'الأمام',back:'الخلف',right:'الجانب الأيمن',left:'الجانب الأيسر',vin:'رقم الهيكل',
             parking:'في مكانها',belongings:'مقتنيات',transfer_out:'خروج للنقل',transfer_in:'استلام بعد النقل',archive:'أرشيف',invoice:'فاتورة'};
 var INTAKE_STEPS = [
@@ -405,7 +405,7 @@ function tabs(){
   var t = [['#dash','المتابعة']];
   if(can('guard','dhahban')) t.push(['#new','إيواء جديد'], ['#incoming','قادمة إليك']);
   if(can('data_entry')) t.push(['#review','المراجعة']);
-  if(can('reception')) t.push(['#release','الإطلاق']);
+  if(can('reception')) t.push(['#release','أمر الخروج']);
   if(can('accountant')) t.push(['#cashier','الصندوق']);
   t.push(['#list','المركبات'], ['#drivers','السائقون']);
   if(can('accountant')) t.push(['#accounts','حسابات السائقين']);
@@ -696,7 +696,7 @@ function renderVehicle(V, v){
     + kv('الضابط الموقّع', v.officer_name) + kv('من أين أتت', v.source_place) + kv('السائق', v.driver && v.driver.name)
     + kv('سجّلها', v.created_by) + kv('راجعها', v.reviewed_by ? v.reviewed_by + ' — ' + fmtDT(v.reviewed_at) : '') + '</dl>';
   h += '</div></div>';
-  if(can('reception','accountant') && v.site !== 'archive') h += '<div class="card" id="relCard"><h3>الإطلاق</h3><div class="muted">جارٍ التحميل…</div></div>';
+  if(can('reception','accountant') && v.site !== 'archive') h += '<div class="card" id="relCard"><h3>أمر الخروج</h3><div class="muted">جارٍ التحميل…</div></div>';
 
   if(v.legacy_notes && Object.keys(v.legacy_notes).length){
     h += '<div class="card"><h3>بيانات من سجل الإكسل السابق (صف '+v.legacy_row+')</h3><dl class="kv">'
@@ -735,7 +735,7 @@ function renderVehicle(V, v){
 }
 function kv(k, val, mono){ return (val === null || val === undefined || val === '') ? '' : '<dt>'+esc(k)+'</dt><dd'+(mono?' class="mono"':'')+'>'+esc(val)+'</dd>'; }
 function auditLabel(a){ return {intake:'تسجيل دخول',review:'مراجعة وحفظ',edit:'تعديل',belongings:'صور مقتنيات',transfer_send:'إرسال للنقل',transfer_receive:'استلام بعد النقل',
-  release_request:'إرسال المبلغ للصندوق',release_cancel:'إلغاء طلب الإطلاق',payment:'سداد في الصندوق',exit_order:'أمر خروج'}[a] || a; }
+  release_request:'إرسال المبلغ للصندوق',release_cancel:'إلغاء طلب أمر الخروج',payment:'سداد في الصندوق',exit_order:'أمر خروج'}[a] || a; }
 function auditText(a){
   if(a.action==='review' || a.action==='edit'){ var c=a.changes||{}; return Object.keys(c).filter(function(k){return k!=='status';}).map(function(k){ return k+': '+(c[k][0]===null||c[k][0]===''?'—':c[k][0])+' ← '+(c[k][1]===null||c[k][1]===''?'—':c[k][1]); }).join(' | '); }
   if(a.action==='transfer_send') return SITES[a.changes.from]+' → '+SITES[a.changes.to];
@@ -883,7 +883,7 @@ function viewReview(V, p){
   }).catch(function(e){ fail(V,e); });
 }
 
-/* ================= الإطلاق: الاستقبال ← الصندوق ← أمر الخروج ================= */
+/* ================= أمر الخروج: الاستقبال ← الصندوق ← الحارس ================= */
 var PAY = {cash:'نقداً',card:'شبكة (مدى)',transfer:'تحويل بنكي'};
 var REL_STATE = {awaiting_payment:'بانتظار السداد في الصندوق',paid:'تم السداد',exit_issued:'صدر أمر الخروج',cancelled:'ملغى'};
 var ORG = {name:'مؤسسة الصميل', cr:'7054855890'};
@@ -898,7 +898,7 @@ function autoRefresh(fn){
 }
 function waPhone(p){ p = String(p||'').replace(/\D/g,''); if(/^05\d{8}$/.test(p)) return '966'+p.slice(1); if(/^5\d{8}$/.test(p)) return '966'+p; return p; }
 
-/* ---- بطاقة الإطلاق في ملف المركبة ---- */
+/* ---- بطاقة أمر الخروج في ملف المركبة ---- */
 function releaseCard(v){
   var box = $('relCard');
   function load(){
@@ -906,16 +906,16 @@ function releaseCard(v){
       if(!$('relCard')) return;
       var cur = list.filter(function(r){ return r.state !== 'cancelled'; })[0];
       var old = list.filter(function(r){ return r !== cur; });
-      var h = '<h3>الإطلاق</h3>';
+      var h = '<h3>أمر الخروج</h3>';
       if(cur) h += releaseBlock(cur, true);
       else if(can('reception') && [1,2].indexOf(v.status) >= 0) h += requestForm(v);
-      else if(!cur) h += '<div class="muted">'+(v.status===3?'المركبة في النقل، يُطلب الإطلاق بعد استلامها.':'لا يوجد طلب إطلاق.')+'</div>';
+      else if(!cur) h += '<div class="muted">'+(v.status===3?'المركبة في النقل، يُطلب أمر الخروج بعد استلامها.':'لا يوجد طلب أمر خروج.')+'</div>';
       if(old.length) h += '<details style="margin-top:10px"><summary>طلبات سابقة ('+old.length+')</summary>'+old.map(function(r){ return releaseBlock(r, false); }).join('')+'</details>';
       box.innerHTML = h;
       bindRelease(v, cur, load);
     });
   }
-  load().catch(function(e){ box.innerHTML = '<h3>الإطلاق</h3><div class="msg err">'+esc(e.message)+'</div>'; });
+  load().catch(function(e){ box.innerHTML = '<h3>أمر الخروج</h3><div class="msg err">'+esc(e.message)+'</div>'; });
   autoRefresh(function(){
     var el = box.querySelector('[data-state]');
     if(document.body.contains(box) && el && el.getAttribute('data-state') === 'awaiting_payment') load().catch(function(){});
@@ -975,7 +975,7 @@ function bindRelease(v, cur, reload){
   };
 }
 
-/* ---- شاشة الإطلاق (الاستقبال) ---- */
+/* ---- شاشة أمر الخروج (الاستقبال) ---- */
 function viewReleaseQueue(V){
   function load(){
     return rpc('imp_release_queue', {p_view:'reception'}).then(function(q){
@@ -985,7 +985,7 @@ function viewReleaseQueue(V){
         + '<div class="card"><h2>بانتظار السداد في الصندوق ('+wait.length+')</h2>' + relList(wait, 'لا يوجد') + '</div>'
         + '<div class="card"><h2>أوامر الخروج اليوم ('+q.done.length+')</h2>' + relList(q.done, 'لا يوجد') + '</div>'
         + '<p class="muted center" style="padding:4px">تتحدث القائمة تلقائياً</p>';
-      var tb = $('tab_release'); if(tb && paid.length) tb.innerHTML = 'الإطلاق<span class="badge mono">'+paid.length+'</span>';
+      var tb = $('tab_release'); if(tb && paid.length) tb.innerHTML = 'أمر الخروج<span class="badge mono">'+paid.length+'</span>';
     });
   }
   V.innerHTML = '<div class="center muted">جارٍ التحميل…</div>';
