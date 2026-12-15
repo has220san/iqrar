@@ -997,20 +997,16 @@ function releaseCard(v){
 }
 /* ---- نموذج «تسليم مركبة» من الجهة: يُرفع ويُطابق قبل التسعير ---- */
 var HO_RESULT = {match:'اللوحة مطابقة', reversed:'اللوحة مطابقة (ترتيب الحروف معكوس)', mismatch:'اللوحة غير مطابقة',
-                 unreadable:'لم تُقرأ اللوحة من النموذج', no_vehicle_plate:'لا توجد لوحة مسجلة للمركبة', not_form:'المستند ليس نموذج تسليم مركبة'};
+                 unreadable:'لم تُكتب لوحة النموذج', no_vehicle_plate:'لا توجد لوحة مسجلة للمركبة', not_form:'المستند ليس نموذج تسليم مركبة'};
+var HO_SHOT = null;   // صورة النموذج قبل الرفع
 function hoPlate(f){ return (f.plate_letters ? f.plate_letters.split('').join(' ') + ' ' : '') + (f.plate_digits || ''); }
 function handoverBlock(f){
-  var e = f.extracted || {};
   var cls = f.result==='match'||f.result==='reversed' ? 'ok' : (f.override_at ? 'warn' : 'err');
   var h = '<div class="relbox"><div class="msg '+cls+'" style="margin-bottom:6px">'
     + (cls==='ok' ? '✓ ' : '✗ ') + esc(HO_RESULT[f.result]||f.result)
     + (f.override_at ? ' — اعتمده المدير' : '') + '</div><dl class="kv">'
     + kv('لوحة النموذج', hoPlate(f), true) + kv('لوحة المركبة', f.vehicle_plate, true)
     + kv('رقم القضية', f.case_no ? f.case_no + (f.case_result==='match' ? ' ✓ مطابق للسجل' : f.case_result==='mismatch' ? ' ✗ يختلف عن السجل' : '') : '')
-    + kv('الطراز', [e.make_model, e.model_year].filter(Boolean).join(' — ')) + kv('اللون', e.color)
-    + kv('المالك', e.owner_name) + kv('المستلم / المتهم', e.accused_name) + kv('الهوية', e.id_number, true)
-    + kv('الجهة', e.issuer) + kv('رقم الخطاب', [e.doc_no, e.doc_date].filter(Boolean).join(' — '))
-    + kv('ملاحظة القراءة', e.notes || e.error)
     + kv('رفعه', f.uploaded_name + ' — ' + fmtDT(f.uploaded_at))
     + (f.override_at ? kv('اعتماد المدير', f.override_name + ' — ' + fmtDT(f.override_at)) + kv('السبب', f.override_reason) : '')
     + '</dl><div class="row" style="margin-top:6px">';
@@ -1023,42 +1019,52 @@ function handoverOf(r, forms){
   return f ? '<details style="margin-top:8px"><summary>نموذج تسليم المركبة</summary>' + handoverBlock(f) + '</details>' : '';
 }
 function handoverStep(v, free, okForm){
-  var h = '<p class="muted" style="margin-bottom:8px"><b>١. نموذج تسليم المركبة:</b> صوّر نموذج «تسليم مركبة» الذي أحضره العميل من الجهة، كاملاً وواضحاً. يقرأ النظام اللوحة ويطابقها مع هذه المركبة قبل التسعير.</p>';
+  var h = '<p class="muted" style="margin-bottom:8px"><b>١. نموذج تسليم المركبة:</b> صوّر نموذج «تسليم مركبة» الذي أحضره العميل من الجهة كاملاً وواضحاً، ثم اكتب حروف اللوحة وأرقامها <b>كما هي في النموذج</b>. يطابقها النظام مع هذه المركبة قبل التسعير.</p>';
   if(free.length) h += handoverBlock(okForm || free[0]);
   if(!okForm){
-    if(free.length) h += '<div class="msg err" style="margin-top:8px">لا يمكن التسعير بهذا النموذج. تأكد أن النموذج يخص هذه المركبة وصوّره من جديد بوضوح، أو اطلب اعتماد المدير.</div>';
-    h += '<div id="hoMsg"></div><button class="btn big" id="hoUp">📷 '+(free.length?'تصوير النموذج من جديد':'تصوير نموذج التسليم')+'</button>';
-    h += ' <button class="btn ghost" id="hoFile">اختيار صورة من الجهاز</button>';
+    if(free.length) h += '<div class="msg err" style="margin-top:8px">لا يمكن التسعير بهذا النموذج. تأكد أن النموذج يخص هذه المركبة وأن اللوحة كُتبت كما هي فيه، ثم أعد الرفع، أو اطلب اعتماد المدير.</div>';
+    h += '<div class="relbox"><div id="hoShot"></div><div class="row"><button class="btn" id="hoUp">📷 تصوير النموذج</button>'
+      + '<button class="btn ghost" id="hoFile">اختيار صورة من الجهاز</button></div>'
+      + '<div class="row" style="margin-top:8px"><div class="field grow"><label>حروف اللوحة في النموذج</label><input id="hoL" placeholder="مثل: ر م ط" style="font-size:18px"></div>'
+      + '<div class="field grow"><label>أرقام اللوحة في النموذج</label><input id="hoD" class="mono" inputmode="numeric" style="font-size:18px"></div></div>'
+      + '<div class="field"><label>رقم القضية في النموذج (اختياري)</label><input id="hoC" class="mono" inputmode="numeric"></div>'
+      + '<div id="hoMsg"></div><button class="btn big" id="hoSend">رفع النموذج والتحقق من اللوحة</button></div>';
   } else {
     h += '<p class="muted" style="margin:12px 0 8px"><b>٢. التسعير:</b></p>';
   }
   return h;
 }
 function bindHandover(v, reload){
-  function up(multiple){
+  function shot(){ if($('hoShot')) $('hoShot').innerHTML = HO_SHOT ? '<img src="'+HO_SHOT.url+'" alt="" style="max-width:100%;max-height:260px;border-radius:8px;margin-bottom:8px">' : ''; }
+  function pick(multiple){
     pickPhoto(multiple).then(function(fs){
       if(!fs.length) return;
-      var btn = $('hoUp'); if(btn) btn.disabled = true;
-      $('hoMsg').innerHTML = '<div class="msg warn">جارٍ رفع النموذج وقراءته… قد يستغرق ذلك نصف دقيقة</div>';
-      compressImage(fs[0], 900*1024, 2400).then(function(b){
-        return filesFn({action:'upload', count:1}).then(function(j){
-          var u = j.uploads[0];
-          return fetch(u.url, {method:'PUT', headers:{'Content-Type':'image/jpeg','x-upsert':'false'}, body:b})
-            .then(function(r){ if(!r.ok) throw new Error('تعذّر رفع الصورة (' + r.status + ')'); return u.path; });
-        });
-      }).then(function(path){
-        return filesFn({action:'handover_read', vehicle:v.id, path:path});
-      }).then(function(j){
-        toast(j.form && j.form.ok ? '✓ ' + HO_RESULT[j.form.result] : '✗ ' + (HO_RESULT[j.form && j.form.result] || 'غير مطابق'), 4000);
-        return reload();
-      }).catch(function(e){
-        if($('hoUp')) $('hoUp').disabled = false;
-        if($('hoMsg')) $('hoMsg').innerHTML = '<div class="msg err">'+esc(e.message)+'</div>';
-      });
+      compressImage(fs[0], 900*1024, 2400).then(function(b){ HO_SHOT = {vehicle:v.id, blob:b, url:URL.createObjectURL(b)}; shot(); if($('hoMsg')) $('hoMsg').innerHTML = ''; });
     });
   }
-  if($('hoUp')) $('hoUp').onclick = function(){ up(false); };
-  if($('hoFile')) $('hoFile').onclick = function(){ up(true); };
+  if(HO_SHOT && HO_SHOT.vehicle !== v.id) HO_SHOT = null;
+  shot();
+  if($('hoUp')) $('hoUp').onclick = function(){ pick(false); };
+  if($('hoFile')) $('hoFile').onclick = function(){ pick(true); };
+  if($('hoSend')) $('hoSend').onclick = function(){
+    var L = $('hoL').value.trim(), D = $('hoD').value.trim(), msg = $('hoMsg');
+    if(!HO_SHOT){ msg.innerHTML = '<div class="msg err">صوّر نموذج التسليم أولاً</div>'; return; }
+    if(!L || !D){ msg.innerHTML = '<div class="msg err">اكتب حروف اللوحة وأرقامها كما هي في النموذج</div>'; return; }
+    var btn = this; btn.disabled = true;
+    msg.innerHTML = '<div class="msg warn">جارٍ رفع النموذج…</div>';
+    var up = HO_SHOT.path ? Promise.resolve(HO_SHOT.path) : filesFn({action:'upload', count:1}).then(function(j){
+      var u = j.uploads[0];
+      return fetch(u.url, {method:'PUT', headers:{'Content-Type':'image/jpeg','x-upsert':'false'}, body:HO_SHOT.blob})
+        .then(function(r){ if(!r.ok) throw new Error('تعذّر رفع الصورة (' + r.status + ')'); HO_SHOT.path = u.path; return u.path; });
+    });
+    up.then(function(path){
+      return rpc('imp_handover_save', {p_vehicle:v.id, p_path:path, p_letters:L, p_digits:D, p_case_no:$('hoC').value});
+    }).then(function(f){
+      HO_SHOT = null;
+      toast((f.ok ? '✓ ' : '✗ ') + (HO_RESULT[f.result] || f.result), 4000);
+      return reload();
+    }).catch(function(e){ btn.disabled = false; msg.innerHTML = '<div class="msg err">'+esc(e.message)+'</div>'; });
+  };
   Array.prototype.forEach.call(document.querySelectorAll('[data-ho-view]'), function(b){
     b.onclick = function(){
       var p = b.getAttribute('data-ho-view');

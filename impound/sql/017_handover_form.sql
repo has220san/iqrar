@@ -4,9 +4,8 @@
 --
 -- 1. الاستقبال يصوّر نموذج تسليم المركبة الصادر من الجهة (مكافحة المخدرات، المرور…)
 --    ويرفعه من بطاقة «أمر الخروج» في ملف المركبة.
--- 2. دالة الخادم impound-files تقرأ النموذج آلياً (حروف اللوحة وأرقامها، رقم القضية،
---    النوع، اللون، المالك…) ثم تحفظه هنا عبر imp_handover_save، فيقارن الخادم
---    لوحة النموذج بلوحة المركبة. الواجهة لا تستطيع كتابة نتيجة القراءة بنفسها.
+-- 2. يكتب الموظف حروف اللوحة وأرقامها (ورقم القضية) كما هي في النموذج، فيقارنها
+--    الخادم بلوحة المركبة. الصورة تبقى في ملف المركبة ليراجعها المدير والمحاسب.
 -- 3. لا يُرسل المبلغ للصندوق (imp_release_request) إلا بنموذج مطابق،
 --    أو بنموذج غير مطابق وافق عليه المدير بسبب مكتوب.
 --
@@ -19,7 +18,7 @@ create table if not exists public.imp_handover_forms (
   id              bigserial primary key,
   vehicle_id      bigint not null references public.imp_vehicles(id),
   path            text not null unique,            -- صورة النموذج في مخزن impound الخاص
-  extracted       jsonb not null default '{}',     -- ما قرأه النظام من النموذج كما هو
+  extracted       jsonb not null default '{}',     -- ما كتبه الموظف من النموذج كما هو
   plate_letters   text not null default '',        -- حروف لوحة النموذج بعد التوحيد
   plate_digits    text not null default '',
   vehicle_plate   text not null default '',        -- لوحة المركبة وقت المقارنة
@@ -82,46 +81,47 @@ language sql stable security definer set search_path = public as $$
 $$;
 revoke all on function public.imp_handover_json(public.imp_handover_forms) from public, anon, authenticated;
 
--- ---------- الحفظ: تستدعيه دالة الخادم impound-files فقط (مفتاح الخدمة) ----------
-create or replace function public.imp_handover_save(p_token text, p_vehicle bigint, p_path text, p_extracted jsonb)
+-- ---------- الاستقبال: حفظ النموذج مع اللوحة كما هي مكتوبة فيه ----------
+drop function if exists public.imp_handover_save(text,bigint,text,jsonb);
+create or replace function public.imp_handover_save(p_token text, p_vehicle bigint, p_path text,
+    p_letters text, p_digits text, p_case_no text default '')
 returns jsonb language plpgsql security definer set search_path = public as $$
 declare s public.imp_staff; v public.imp_vehicles; h public.imp_handover_forms;
-        e jsonb := coalesce(p_extracted, '{}'); res text; cres text := 'unknown';
-        vcase text; fcase text;
+        res text; cres text := 'unknown'; vcase text; fcase text;
 begin
   s := public.imp_me(p_token);
   perform public.imp_need(s,'reception');
   select * into v from imp_vehicles where id=p_vehicle;
   if not found then raise exception 'الملف غير موجود'; end if;
   if v.status = 7 or v.site = 'archive' then raise exception 'هذه المركبة ليست داخل الحجز'; end if;
-  if coalesce(p_path,'') not like 'v/%' then raise exception 'مسار الصورة غير صالح'; end if;
+  if coalesce(p_path,'') not like 'v/%'
+     or not exists (select 1 from storage.objects o where o.bucket_id='impound' and o.name=p_path) then
+    raise exception 'صوّر نموذج التسليم أولاً';
+  end if;
+  if public.imp_plate_letters(p_letters) = '' or public.imp_plate_digits(p_digits) = '' then
+    raise exception 'اكتب حروف اللوحة وأرقامها كما هي في النموذج';
+  end if;
   select * into h from imp_handover_forms where path=p_path;
   if found then
     if h.vehicle_id <> v.id then raise exception 'هذه الصورة مرفوعة على مركبة أخرى'; end if;
     return public.imp_handover_json(h);                       -- إرسال مكرر
   end if;
 
-  if coalesce((e->>'is_handover_form')::boolean, true) is false then
-    res := 'not_form';
-  else
-    res := public.imp_plate_compare(v.plate, e->>'plate_letters', e->>'plate_digits');
-  end if;
-
+  res := public.imp_plate_compare(v.plate, p_letters, p_digits);
   vcase := public.imp_plate_digits(v.legacy->>'case_no');
-  fcase := public.imp_plate_digits(e->>'case_no');
+  fcase := public.imp_plate_digits(p_case_no);
   if vcase <> '' and fcase <> '' then cres := case when vcase = fcase then 'match' else 'mismatch' end; end if;
 
   insert into imp_handover_forms(vehicle_id,path,extracted,plate_letters,plate_digits,vehicle_plate,case_no,result,case_result,uploaded_by)
-  values (v.id, p_path, e, public.imp_plate_letters(e->>'plate_letters'), public.imp_plate_digits(e->>'plate_digits'),
-          v.plate, btrim(coalesce(e->>'case_no','')), res, cres, s.username)
+  values (v.id, p_path, jsonb_build_object('letters',p_letters,'digits',p_digits,'case_no',p_case_no),
+          public.imp_plate_letters(p_letters), public.imp_plate_digits(p_digits),
+          v.plate, btrim(coalesce(p_case_no,'')), res, cres, s.username)
   returning * into h;
   insert into imp_audit(vehicle_id,username,action,changes)
   values (v.id, s.username, 'handover_upload', jsonb_build_object('form',h.id,'result',res,
           'plate',btrim(h.plate_letters||' '||h.plate_digits),'case_no',h.case_no));
   return public.imp_handover_json(h);
 end $$;
-revoke all on function public.imp_handover_save(text,bigint,text,jsonb) from public, anon, authenticated;
-grant execute on function public.imp_handover_save(text,bigint,text,jsonb) to service_role;
 
 -- ---------- النماذج المرفوعة لمركبة ----------
 create or replace function public.imp_handover_list(p_token text, p_vehicle bigint) returns jsonb
