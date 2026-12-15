@@ -269,7 +269,8 @@ function photoGrid(photos){
 function openPh(el){ var s=el.getAttribute('data-src'); if(!s) return; $('ovImg').src=s; $('ovCap').textContent=el.getAttribute('data-cap'); $('ov').classList.add('on'); }
 
 /* ================= الصور: ضغط إلى ~300KB ================= */
-function compressImage(file){
+function compressImage(file, maxBytes, startSide){
+  maxBytes = maxBytes || MAX_PHOTO_BYTES;
   var load = (window.createImageBitmap
       ? createImageBitmap(file, {imageOrientation:'from-image'}).catch(function(){ return createImageBitmap(file); })
       : Promise.reject())
@@ -277,7 +278,7 @@ function compressImage(file){
       return new Promise(function(ok, bad){ var i=new Image(); i.onload=function(){ok(i);}; i.onerror=bad; i.src=URL.createObjectURL(file); });
     });
   return load.then(function(img){
-    var maxSide = 1600, q = 0.82;
+    var maxSide = startSide || 1600, q = 0.82;
     function pass(){
       var w = img.width, h = img.height, k = Math.min(1, maxSide / Math.max(w, h));
       var c = document.createElement('canvas'); c.width = Math.round(w*k); c.height = Math.round(h*k);
@@ -285,7 +286,7 @@ function compressImage(file){
       return new Promise(function(ok){ c.toBlob(ok, 'image/jpeg', q); });
     }
     function loop(b){
-      if(b.size <= MAX_PHOTO_BYTES || (q <= 0.45 && maxSide <= 900)) return b;
+      if(b.size <= maxBytes || (q <= 0.45 && maxSide <= 900)) return b;
       if(q > 0.45) q -= 0.1; else maxSide = Math.round(maxSide * 0.8);
       return pass().then(loop);
     }
@@ -792,12 +793,15 @@ function renderVehicle(V, v){
 function kv(k, val, mono){ return (val === null || val === undefined || val === '') ? '' : '<dt>'+esc(k)+'</dt><dd'+(mono?' class="mono"':'')+'>'+esc(val)+'</dd>'; }
 function auditLabel(a){ return {intake:'تسجيل دخول',review:'مراجعة وحفظ',edit:'تعديل',belongings:'صور مقتنيات',transfer_send:'إرسال للنقل',transfer_receive:'استلام بعد النقل',
   release_request:'إرسال المبلغ للصندوق',release_cancel:'إلغاء طلب أمر الخروج',payment:'سداد في الصندوق',exit_order:'أمر خروج',
+  handover_upload:'رفع نموذج تسليم المركبة',handover_override:'اعتماد المدير لنموذج التسليم',
   voucher_payment:'أمر صرف',voucher_receipt:'سند قبض',voucher_pay:'تنفيذ الصرف',voucher_cancel:'إلغاء سند',voucher_notes:'تعديل الملاحظات'}[a] || a; }
 function auditText(a){
   if(a.action==='review' || a.action==='edit'){ var c=a.changes||{}; return Object.keys(c).filter(function(k){return k!=='status';}).map(function(k){ return k+': '+(c[k][0]===null||c[k][0]===''?'—':c[k][0])+' ← '+(c[k][1]===null||c[k][1]===''?'—':c[k][1]); }).join(' | '); }
   if(a.action==='transfer_send') return SITES[a.changes.from]+' → '+SITES[a.changes.to];
   if(a.action==='release_request') return money(a.changes.amount)+' ر.س'+(a.changes.customer?' — '+a.changes.customer:'');
   if(a.action==='release_cancel') return a.changes.reason||'';
+  if(a.action==='handover_upload') return (HO_RESULT[a.changes.result]||a.changes.result)+(a.changes.plate?' — لوحة النموذج: '+a.changes.plate:'');
+  if(a.action==='handover_override') return a.changes.reason||'';
   if(a.action==='payment') return 'فاتورة '+(a.changes.nq_invoice_no || 'IMP-'+String(a.changes.invoice_no).padStart(6,'0'))+' — '+money(a.changes.amount)+' ر.س — '+(PAY[a.changes.method]||'');
   if(/^voucher_(payment|receipt)$/.test(a.action)) return (a.action==='voucher_payment'?'ص-':'ق-')+String(a.changes.no).padStart(5,'0')+' · '+vMoney(a.changes.amount)+' ريال · '+a.changes.party;
   if(a.action==='voucher_pay') return VMETHOD[a.changes.method] + (a.changes.reference ? ' · ' + a.changes.reference : '');
@@ -963,23 +967,111 @@ function waPhone(p){ p = String(p||'').replace(/\D/g,''); if(/^05\d{8}$/.test(p)
 function releaseCard(v){
   var box = $('relCard');
   function load(){
-    return rpc('imp_release_get', {p_vehicle:v.id}).then(function(list){
+    return Promise.all([rpc('imp_release_get', {p_vehicle:v.id}),
+                        can('reception','accountant','data_entry') ? rpc('imp_handover_list', {p_vehicle:v.id}).catch(function(){ return []; }) : []])
+    .then(function(x){
+      var list = x[0], forms = x[1];
       if(!$('relCard')) return;
       var cur = list.filter(function(r){ return r.state !== 'cancelled'; })[0];
       var old = list.filter(function(r){ return r !== cur; });
       var h = '<h3>أمر الخروج</h3>';
-      if(cur) h += releaseBlock(cur, true);
-      else if(can('reception') && [1,2].indexOf(v.status) >= 0) h += requestForm(v);
+      if(cur) h += releaseBlock(cur, true) + handoverOf(cur, forms);
+      else if(can('reception') && [1,2].indexOf(v.status) >= 0){
+        var free = forms.filter(function(f){ return !f.used; });
+        var okForm = free.filter(function(f){ return f.ok; })[0];
+        h += handoverStep(v, free, okForm);
+        if(okForm) h += requestForm(v);
+      }
       else if(!cur) h += '<div class="muted">'+(v.status===3?'المركبة في النقل، يُطلب أمر الخروج بعد استلامها.':'لا يوجد طلب أمر خروج.')+'</div>';
       if(old.length) h += '<details style="margin-top:10px"><summary>طلبات سابقة ('+old.length+')</summary>'+old.map(function(r){ return releaseBlock(r, false); }).join('')+'</details>';
       box.innerHTML = h;
       bindRelease(v, cur, load);
+      bindHandover(v, load);
     });
   }
   load().catch(function(e){ box.innerHTML = '<h3>أمر الخروج</h3><div class="msg err">'+esc(e.message)+'</div>'; });
   autoRefresh(function(){
     var el = box.querySelector('[data-state]');
     if(document.body.contains(box) && el && el.getAttribute('data-state') === 'awaiting_payment') load().catch(function(){});
+  });
+}
+/* ---- نموذج «تسليم مركبة» من الجهة: يُرفع ويُطابق قبل التسعير ---- */
+var HO_RESULT = {match:'اللوحة مطابقة', reversed:'اللوحة مطابقة (ترتيب الحروف معكوس)', mismatch:'اللوحة غير مطابقة',
+                 unreadable:'لم تُقرأ اللوحة من النموذج', no_vehicle_plate:'لا توجد لوحة مسجلة للمركبة', not_form:'المستند ليس نموذج تسليم مركبة'};
+function hoPlate(f){ return (f.plate_letters ? f.plate_letters.split('').join(' ') + ' ' : '') + (f.plate_digits || ''); }
+function handoverBlock(f){
+  var e = f.extracted || {};
+  var cls = f.result==='match'||f.result==='reversed' ? 'ok' : (f.override_at ? 'warn' : 'err');
+  var h = '<div class="relbox"><div class="msg '+cls+'" style="margin-bottom:6px">'
+    + (cls==='ok' ? '✓ ' : '✗ ') + esc(HO_RESULT[f.result]||f.result)
+    + (f.override_at ? ' — اعتمده المدير' : '') + '</div><dl class="kv">'
+    + kv('لوحة النموذج', hoPlate(f), true) + kv('لوحة المركبة', f.vehicle_plate, true)
+    + kv('رقم القضية', f.case_no ? f.case_no + (f.case_result==='match' ? ' ✓ مطابق للسجل' : f.case_result==='mismatch' ? ' ✗ يختلف عن السجل' : '') : '')
+    + kv('الطراز', [e.make_model, e.model_year].filter(Boolean).join(' — ')) + kv('اللون', e.color)
+    + kv('المالك', e.owner_name) + kv('المستلم / المتهم', e.accused_name) + kv('الهوية', e.id_number, true)
+    + kv('الجهة', e.issuer) + kv('رقم الخطاب', [e.doc_no, e.doc_date].filter(Boolean).join(' — '))
+    + kv('ملاحظة القراءة', e.notes || e.error)
+    + kv('رفعه', f.uploaded_name + ' — ' + fmtDT(f.uploaded_at))
+    + (f.override_at ? kv('اعتماد المدير', f.override_name + ' — ' + fmtDT(f.override_at)) + kv('السبب', f.override_reason) : '')
+    + '</dl><div class="row" style="margin-top:6px">';
+  if(ME.role !== 'reception') h += '<button class="btn ghost" data-ho-view="'+esc(f.path)+'">عرض النموذج</button>';
+  if(ME.role === 'manager' && !f.ok) h += '<button class="btn amber" data-ho-ovr="'+f.id+'">اعتماد رغم عدم المطابقة</button>';
+  return h + '</div></div>';
+}
+function handoverOf(r, forms){
+  var f = forms.filter(function(x){ return x.id === r.handover_id; })[0];
+  return f ? '<details style="margin-top:8px"><summary>نموذج تسليم المركبة</summary>' + handoverBlock(f) + '</details>' : '';
+}
+function handoverStep(v, free, okForm){
+  var h = '<p class="muted" style="margin-bottom:8px"><b>١. نموذج تسليم المركبة:</b> صوّر نموذج «تسليم مركبة» الذي أحضره العميل من الجهة، كاملاً وواضحاً. يقرأ النظام اللوحة ويطابقها مع هذه المركبة قبل التسعير.</p>';
+  if(free.length) h += handoverBlock(okForm || free[0]);
+  if(!okForm){
+    if(free.length) h += '<div class="msg err" style="margin-top:8px">لا يمكن التسعير بهذا النموذج. تأكد أن النموذج يخص هذه المركبة وصوّره من جديد بوضوح، أو اطلب اعتماد المدير.</div>';
+    h += '<div id="hoMsg"></div><button class="btn big" id="hoUp">📷 '+(free.length?'تصوير النموذج من جديد':'تصوير نموذج التسليم')+'</button>';
+    h += ' <button class="btn ghost" id="hoFile">اختيار صورة من الجهاز</button>';
+  } else {
+    h += '<p class="muted" style="margin:12px 0 8px"><b>٢. التسعير:</b></p>';
+  }
+  return h;
+}
+function bindHandover(v, reload){
+  function up(multiple){
+    pickPhoto(multiple).then(function(fs){
+      if(!fs.length) return;
+      var btn = $('hoUp'); if(btn) btn.disabled = true;
+      $('hoMsg').innerHTML = '<div class="msg warn">جارٍ رفع النموذج وقراءته… قد يستغرق ذلك نصف دقيقة</div>';
+      compressImage(fs[0], 900*1024, 2400).then(function(b){
+        return filesFn({action:'upload', count:1}).then(function(j){
+          var u = j.uploads[0];
+          return fetch(u.url, {method:'PUT', headers:{'Content-Type':'image/jpeg','x-upsert':'false'}, body:b})
+            .then(function(r){ if(!r.ok) throw new Error('تعذّر رفع الصورة (' + r.status + ')'); return u.path; });
+        });
+      }).then(function(path){
+        return filesFn({action:'handover_read', vehicle:v.id, path:path});
+      }).then(function(j){
+        toast(j.form && j.form.ok ? '✓ ' + HO_RESULT[j.form.result] : '✗ ' + (HO_RESULT[j.form && j.form.result] || 'غير مطابق'), 4000);
+        return reload();
+      }).catch(function(e){
+        if($('hoUp')) $('hoUp').disabled = false;
+        if($('hoMsg')) $('hoMsg').innerHTML = '<div class="msg err">'+esc(e.message)+'</div>';
+      });
+    });
+  }
+  if($('hoUp')) $('hoUp').onclick = function(){ up(false); };
+  if($('hoFile')) $('hoFile').onclick = function(){ up(true); };
+  Array.prototype.forEach.call(document.querySelectorAll('[data-ho-view]'), function(b){
+    b.onclick = function(){
+      var p = b.getAttribute('data-ho-view');
+      loadPhotoUrls([p]).then(function(){ if(urlCache[p]){ $('ovImg').src = urlCache[p]; $('ovCap').textContent = 'نموذج تسليم المركبة'; $('ov').classList.add('on'); } })
+        .catch(function(e){ toast(e.message, 4000); });
+    };
+  });
+  Array.prototype.forEach.call(document.querySelectorAll('[data-ho-ovr]'), function(b){
+    b.onclick = function(){
+      var why = window.prompt('سبب اعتماد النموذج رغم عدم مطابقة اللوحة:'); if(!why) return;
+      rpc('imp_handover_override', {p_form:+b.getAttribute('data-ho-ovr'), p_reason:why})
+        .then(function(){ toast('تم الاعتماد'); return reload(); }).catch(function(e){ toast(e.message, 4000); });
+    };
   });
 }
 function requestForm(v){
