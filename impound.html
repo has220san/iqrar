@@ -145,6 +145,15 @@ details summary{cursor:pointer;font-weight:700;margin:6px 0}
 .printonly{display:none}
 .signs{grid-template-columns:repeat(3,1fr);gap:20px;margin-top:50px;text-align:center}
 .signs div{border-top:1px solid var(--ink);padding-top:6px}
+.vsign{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:22px}
+.vsign .box{border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+.vsign .box h4{font-family:'Cairo',sans-serif;font-size:14px;margin-bottom:8px;text-align:center}
+.vsign .ln{display:flex;gap:6px;align-items:flex-end;margin-top:12px;font-size:13px}
+.vsign .ln span{color:var(--muted);white-space:nowrap}
+.vsign .ln b{flex:1;border-bottom:1px dotted var(--ink);min-height:20px;font-weight:500}
+.vsign .ln.sig b{min-height:34px}
+.vsign .appr{grid-column:1/-1;text-align:center;font-size:13px}
+@media(max-width:560px){.vsign{grid-template-columns:1fr}}
 @media print{
   .top,nav.tabs,.noprint,.toast{display:none!important}
   body{background:#fff;padding:0}
@@ -1843,6 +1852,22 @@ function viewVoucher(V, p){
   rpc('imp_voucher', {p_id:id}).then(function(v){ renderVoucher(V, v); }).catch(function(e){ fail(V,e); });
 }
 
+/* توقيع الطرفين على السند (يظهر على الشاشة وفي الطباعة) */
+function voucherSigns(v){
+  var pay = v.kind === 'payment';
+  var staff = (pay ? (v.paid_name || v.created_name) : v.created_name) || '';
+  function box(title, name){
+    return '<div class="box"><h4>'+title+'</h4>'
+      + '<div class="ln"><span>الاسم:</span><b>'+esc(name||'')+'</b></div>'
+      + '<div class="ln sig"><span>التوقيع:</span><b></b></div>'
+      + '<div class="ln"><span>التاريخ:</span><b></b></div></div>';
+  }
+  return '<div class="vsign">'
+    + (pay ? box('المستلم (المستفيد)', v.party_name) + box('المُسلِّم (المحاسب)', staff)
+           : box('الدافع', v.party_name) + box('المستلِم (المحاسب / الصندوق)', staff))
+    + '<div class="appr">اعتماد المدير: <span style="display:inline-block;min-width:180px;border-bottom:1px dotted var(--ink)">&nbsp;</span></div></div>';
+}
+
 function renderVoucher(V, v){
   var pay = v.kind === 'payment', canAct = can('accountant');
   var veh = v.vehicle ? (v.vehicle.plate || v.vehicle.vin || 'بلا لوحة') + (v.vehicle.impound_no ? ' — إيواء ' + v.vehicle.impound_no : '') : '';
@@ -1867,7 +1892,7 @@ function renderVoucher(V, v){
     + '<div class="field noprint" style="margin-top:14px"><label>ملاحظات</label><textarea id="vnNotes">'+esc(v.notes)+'</textarea>'
     + '<button class="btn ghost" id="vnSave" style="margin-top:6px">حفظ الملاحظات</button></div>'
     + (v.notes ? '<div class="printonly" style="margin-top:12px"><b>ملاحظات:</b> '+esc(v.notes)+'</div>' : '')
-    + '<div class="signs printonly"><div>المحاسب</div><div>'+(pay ? 'المستلم' : 'الدافع')+'</div><div>المدير</div></div>'
+    + voucherSigns(v)
     + '</div>';
   if(canAct && v.status !== 'cancelled'){
     h += '<div class="card noprint"><h3>إجراءات</h3>'
