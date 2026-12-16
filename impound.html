@@ -469,7 +469,7 @@ window.addEventListener('hashchange', route);
 
 function tabs(){
   if(ME.role === 'driver'){ $('tabs').innerHTML = '<a href="#acct" class="on">حسابي</a>'; return; }
-  var t = [['#dash','المتابعة']];
+  var t = ME.role === 'reception' ? [] : [['#dash','المتابعة']];  // الاستقبال بلا تبويب المتابعة
   if(can('guard','dhahban')) t.push(['#new','إيواء جديد'], ['#incoming','قادمة إليك'], ['#gate','خروج مركبة']);
   if(can('data_entry')) t.push(['#review','المراجعة']);
   if(can('reception')) t.push(['#release','أمر الخروج']);
@@ -480,7 +480,8 @@ function tabs(){
   if(can('accountant')) t.push(['#quotes','عروض الأسعار']);
   if(can('accountant','data_entry','reception')) t.push(['#reports','التقارير']);
   if(can()) t.push(['#staff','الموظفون']);
-  var cur = (location.hash||'#dash').split('/')[0].split('?')[0];
+  var cur = (location.hash||homeHash()).split('/')[0].split('?')[0];
+  if(cur==='#dash') cur = homeHash();
   if(cur==='#vnew' || cur==='#vch') cur = '#vouchers';
   if(cur==='#daEdit' || cur==='#acct') cur = '#accounts';
   if(cur==='#quote' || cur==='#qedit') cur = '#quotes';
@@ -488,8 +489,12 @@ function tabs(){
   $('tabs').innerHTML = t.map(function(x){ return '<a href="'+x[0]+'" class="'+(x[0]===cur?'on':'')+'" id="tab_'+x[0].slice(1)+'">'+x[1]+'</a>'; }).join('');
 }
 
+/* الصفحة الافتراضية: الاستقبال يبدأ من «أمر الخروج» لأن تبويب المتابعة مخفي عنه */
+function homeHash(){ return ME && ME.role === 'reception' ? '#release' : '#dash'; }
+
 function route(){
   if(!ME) return;
+  if(ME.role === 'reception' && /^#?(dash)?$/.test((location.hash||'').split('?')[0])){ location.replace('#release'); return; }
   if(window._leave){ try{ window._leave(); }catch(e){} window._leave = null; }
   tabs();
   if(can('accountant')) vPendingBadge();
@@ -501,6 +506,7 @@ function route(){
            '#accounts':viewAccounts,'#acct':viewAcct,'#daNew':viewDaNew,
            '#vouchers':viewVouchers,'#vnew':viewVoucherNew,'#vch':viewVoucher,'#reports':viewReports,'#daEdit':viewDaEdit,
            '#invEdit':viewInvoiceEdit,'#quotes':viewQuotes,'#quote':viewQuote,'#qedit':viewQuoteEdit}[p[0].split('?')[0]] || viewDash;
+  if(ME.role === 'reception' && r === viewDash) r = viewReleaseQueue;
   if(ME.role === 'driver' && r !== viewAcct && r !== viewDaNew && r !== viewOutbox) r = viewAcct;
   r(V, p.slice(1));
 }
