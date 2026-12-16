@@ -9,6 +9,11 @@
  * فيقرأ الطلب من قاعدة الإيواء (المبلغ واللوحة والعميل من الخادم، لا من المتصفح)،
  * ويصدر فاتورة NQ في ورقة «الفواتير» ببند «أجور إيواء»، ثم يسجّل السداد في قاعدة الإيواء
  * ومعه رقم الفاتورة. تكرار الطلب نفسه (انقطاع شبكة) يعيد الرقم نفسه ولا يصدر فاتورة ثانية.
+ *
+ * تعديل الفاتورة (المحاسب): { action: 'impound_invoice_edit', token, release, customer_name,
+ *   customer_phone, items: [{desc, amount}], method, note, reason }
+ * يُحفظ التعديل أولاً في قاعدة الإيواء (هي التي تتحقق من الصلاحية والمبالغ)، ثم يُحدَّث
+ * صف الفاتورة NQ نفسه في ورقة «الفواتير» وبنودها، ويُسجَّل «تعديل» في السجل. الرقم لا يتغيّر.
  */
 
 const IMP_ITEM = 'أجور إيواء';
@@ -19,6 +24,7 @@ function doPost(e) {
   try {
     const body = JSON.parse((e && e.postData && e.postData.contents) || '{}');
     if (body.action === 'impound_invoice') out = issueImpoundInvoice_(body);
+    else if (body.action === 'impound_invoice_edit') out = editImpoundInvoice_(body);
     else throw new Error('عملية غير معروفة');
     out.ok = true;
   } catch (err) {
@@ -134,4 +140,51 @@ function cancelImpoundNq_(number, reason, who) {
   sh.getRange(row, C_REASON).setValue(reason);
   sh.getRange(row, 1, 1, INV_HEADERS.length).setFontColor('#a32d20');
   writeLog_(number, 'إلغاء', reason, who);
+}
+
+// أعمدة ورقة «الفواتير» كما يكتبها issueImpoundInvoice_ أعلاه (1 = العمود A)
+const IMP_COL = { customer: 7, phone: 8, total: 9, pay: 10 };
+
+function editImpoundInvoice_(b) {
+  const token = String(b.token || '');
+  const relId = Number(b.release) || 0;
+  if (!relId) throw new Error('رقم الفاتورة مفقود');
+  const me = requireAuth_(token, false);
+
+  // قاعدة الإيواء تتحقق أن المستخدم محاسب أو مدير، وتحسب الإجمالي من البنود
+  const rel = impRpc_('imp_release_edit', {
+    p_token: token, p_release: relId,
+    p_customer_name: String(b.customer_name || ''), p_customer_phone: String(b.customer_phone || ''),
+    p_items: b.items || [], p_method: String(b.method || ''),
+    p_note: String(b.note || ''), p_reason: String(b.reason || '')
+  });
+
+  const number = rel.nq_invoice_no;
+  let sheet_updated = false;
+  if (number) {
+    const lock = LockService.getScriptLock();
+    lock.waitLock(20000);
+    try {
+      const sh  = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SH_INVOICES);
+      const row = findInvoiceRow_(sh, number);
+      if (row > 0) {
+        sh.getRange(row, IMP_COL.customer).setValue(String(rel.customer_name || '').trim() || 'عميل إيواء');
+        sh.getRange(row, IMP_COL.phone).setValue(String(rel.customer_phone || '').trim());
+        sh.getRange(row, IMP_COL.total).setValue(Number(rel.amount) || 0);
+        sh.getRange(row, IMP_COL.pay).setValue(IMP_PAY[rel.pay_method] || '');
+        sh.getRange(row, C_EDITED).setValue(stamp_());
+        replaceItems_(number, (rel.items || []).map(function (x) {
+          return { to: String(x.desc || IMP_ITEM), fare: Number(x.amount) || 0 };
+        }));
+        writeLog_(number, 'تعديل',
+          'إيواء — الإجمالي: ' + rel.amount + ' — الدفع: ' + (IMP_PAY[rel.pay_method] || '') +
+          ' — السبب: ' + String(b.reason || '').trim(), me.name);
+        SpreadsheetApp.flush();
+        sheet_updated = true;
+      }
+    } finally {
+      lock.releaseLock();
+    }
+  }
+  return { number: number || null, release: rel, sheet_updated: sheet_updated };
 }
