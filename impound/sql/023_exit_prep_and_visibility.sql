@@ -12,6 +12,8 @@
 -- 3) السائق: «استعلام مركبة» يعرض فقط المركبات التي دخلت باسمه
 --    (سائق الإيواء في النظام، أو «سواق الونش» في الكشف القديم بنفس الاسم أو أحد أسمائه البديلة).
 --
+-- 4) «المتابعة» (أعداد المواقع) للمحاسب والمدير فقط.
+--
 -- القيود في قاعدة البيانات نفسها: الدوال القديمة تُعاد تسميتها إلى *_base وتُغلق،
 -- والدالة بالاسم الأصلي تتحقق ثم تستدعيها. الواجهة لا تحتاج تغيير الأسماء.
 -- =====================================================================
@@ -128,6 +130,7 @@ select public.imp_wrap_base('imp_release_cancel', 'text, bigint, text');
 select public.imp_wrap_base('imp_release_exit', 'text, bigint');
 select public.imp_wrap_base('imp_handover_list', 'text, bigint');
 select public.imp_wrap_base('imp_handover_save', 'text, bigint, text, text, text, text');
+select public.imp_wrap_base('imp_counts', 'text');
 drop function public.imp_wrap_base(text, text);
 
 -- القوائم والبحث: تُحذف مركبات الموظف الآخر
@@ -231,6 +234,16 @@ begin
   s := public.imp_me(p_token);
   if public.imp_rec_blocked(s, p_vehicle) then raise exception 'هذه المركبة يتابعها موظف استقبال آخر'; end if;
   return public.imp_handover_save_base(p_token, p_vehicle, p_path, p_letters, p_digits, p_case_no);
+end $$;
+
+-- ---------- 4) المتابعة: للمحاسب والمدير فقط ----------
+create or replace function public.imp_counts(p_token text) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare s public.imp_staff;
+begin
+  s := public.imp_me(p_token);
+  perform public.imp_need(s, 'accountant');
+  return public.imp_counts_base(p_token);
 end $$;
 
 -- =====================================================================

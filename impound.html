@@ -470,7 +470,7 @@ window.addEventListener('hashchange', route);
 function tabs(){
   if(ME.role === 'driver'){ var dc = (location.hash||'').split('/')[0].split('?')[0] === '#dq';
     $('tabs').innerHTML = '<a href="#acct" class="'+(dc?'':'on')+'">حسابي</a><a href="#dq" class="'+(dc?'on':'')+'">استعلام مركبة</a>'; return; }
-  var t = ME.role === 'reception' ? [] : [['#dash','المتابعة']];  // الاستقبال بلا تبويب المتابعة
+  var t = can('accountant') ? [['#dash','المتابعة']] : [];  // المتابعة للمحاسب والمدير فقط
   if(can('guard','dhahban')) t.push(['#new','إيواء جديد'], ['#incoming','قادمة إليك'], ['#gate','خروج مركبة']);
   if(can('data_entry')) t.push(['#review','المراجعة']);
   if(can('reception')) t.push(['#release','أمر الخروج']);
@@ -490,12 +490,15 @@ function tabs(){
   $('tabs').innerHTML = t.map(function(x){ return '<a href="'+x[0]+'" class="'+(x[0]===cur?'on':'')+'" id="tab_'+x[0].slice(1)+'">'+x[1]+'</a>'; }).join('');
 }
 
-/* الصفحة الافتراضية: الاستقبال يبدأ من «أمر الخروج» لأن تبويب المتابعة مخفي عنه */
-function homeHash(){ return ME && ME.role === 'reception' ? '#release' : '#dash'; }
+/* الصفحة الافتراضية: المتابعة للمحاسب والمدير فقط، والباقون يبدؤون من عملهم */
+function homeHash(){
+  if(!ME || can('accountant')) return '#dash';
+  return {reception:'#release', guard:'#gate', dhahban:'#gate', data_entry:'#review'}[ME.role] || '#list';
+}
 
 function route(){
   if(!ME) return;
-  if(ME.role === 'reception' && /^#?(dash)?$/.test((location.hash||'').split('?')[0])){ location.replace('#release'); return; }
+  if(!can('accountant') && /^#?(dash)?$/.test((location.hash||'').split('?')[0])){ location.replace(homeHash()); return; }
   if(window._leave){ try{ window._leave(); }catch(e){} window._leave = null; }
   tabs();
   if(can('accountant')) vPendingBadge();
@@ -508,7 +511,7 @@ function route(){
            '#accounts':viewAccounts,'#acct':viewAcct,'#daNew':viewDaNew,'#dq':viewDriverLookup,
            '#vouchers':viewVouchers,'#vnew':viewVoucherNew,'#vch':viewVoucher,'#reports':viewReports,'#daEdit':viewDaEdit,
            '#invEdit':viewInvoiceEdit,'#quotes':viewQuotes,'#quote':viewQuote,'#qedit':viewQuoteEdit}[p[0].split('?')[0]] || viewDash;
-  if(ME.role === 'reception' && r === viewDash) r = viewReleaseQueue;
+  if(r === viewDash && !can('accountant')){ location.replace(homeHash()); return; }
   if(ME.role === 'driver' && r !== viewAcct && r !== viewDaNew && r !== viewOutbox && r !== viewDriverLookup) r = viewAcct;
   r(V, p.slice(1));
 }
@@ -583,7 +586,8 @@ function viewList(V){
   /* أرشيف المركبات التي خرجت للمحاسب والمدير فقط */
   var sts = [[0,'داخل المواقع'],[1,STATUS[1]],[2,STATUS[2]],[3,STATUS[3]]].concat(can('accountant') ? [[7,'الأرشيف (خرجت)'],[-1,'الكل']] : [])
     .map(function(s){ return '<option value="'+s[0]+'"'+(s[0]===status?' selected':'')+'>'+s[1]+'</option>'; }).join('');
-  V.innerHTML = '<div class="card"><div class="row"><div class="field grow"><label>الموقع</label><select id="fSite"><option value="">كل المواقع</option>'+opts+'</select></div>'
+  V.innerHTML = (can('accountant') ? '' : '<div class="card"><h2>بحث</h2><div class="row"><input class="grow" id="q" style="border:1px solid var(--line);border-radius:9px;padding:10px 12px;font-size:16px" placeholder="رقم الإيواء أو اللوحة أو رقم الهيكل أو اسم الضابط" onkeydown="if(event.key===\'Enter\')doSearch()"><button class="btn" onclick="doSearch()">بحث</button></div><div id="res"></div></div>')
+    + '<div class="card"><div class="row"><div class="field grow"><label>الموقع</label><select id="fSite"><option value="">كل المواقع</option>'+opts+'</select></div>'
     + '<div class="field grow"><label>الحالة</label><select id="fSt">'+sts+'</select></div></div><div id="lst" class="muted">جارٍ التحميل…</div><div id="more"></div></div>';
   $('fSite').onchange = $('fSt').onchange = function(){ go('#list?site='+$('fSite').value+'&status='+$('fSt').value); };
   var off = 0, all = [];
@@ -625,7 +629,7 @@ function renderIntake(V){
       compressImage(f[0]).then(function(b){ IN.photos[st.kind] = {kind:st.kind, blob:b, blobUrl:URL.createObjectURL(b), taken_at:Date.now()}; renderIntake(); })
       .catch(function(){ toast('تعذّر قراءة الصورة، حاول مرة أخرى'); renderIntake(); }); }); };
     if($('back')) $('back').onclick = function(){ IN.step--; renderIntake(); };
-    if($('cancel')) $('cancel').onclick = function(){ if(confirmLeave()){ intakeReset(); go('#dash'); } };
+    if($('cancel')) $('cancel').onclick = function(){ if(confirmLeave()){ intakeReset(); go(homeHash()); } };
     $('next').onclick = function(){ IN.step++; renderIntake(); };
     return;
   }
