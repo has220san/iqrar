@@ -471,9 +471,10 @@ function tabs(){
   if(ME.role === 'driver'){ var dc = (location.hash||'').split('/')[0].split('?')[0] === '#dq';
     $('tabs').innerHTML = '<a href="#acct" class="'+(dc?'':'on')+'">حسابي</a><a href="#dq" class="'+(dc?'on':'')+'">استعلام مركبة</a>'; return; }
   var t = can('accountant') ? [['#dash','المتابعة']] : [];  // المتابعة للمحاسب والمدير فقط
-  if(can('guard','dhahban')) t.push(['#new','إيواء جديد'], ['#incoming','قادمة إليك'], ['#gate','خروج مركبة']);
+  if(can('guard','dhahban')) t.push(['#new','إيواء جديد'], ['#incoming','قادمة إليك']);
+  if(can('guard','dhahban','accountant')) t.push(['#gate','خروج مركبة']);
   if(can('data_entry')) t.push(['#review','المراجعة']);
-  if(can('reception')) t.push(['#release','أمر الخروج']);
+  if(can('reception','accountant')) t.push(['#release','أمر الخروج']);
   if(can('accountant')) t.push(['#cashier','الصندوق']);
   t.push(['#list','المركبات'], ['#drivers','السائقون']);
   if(can('accountant')) t.push(['#accounts','حسابات السائقين']);
@@ -1172,7 +1173,7 @@ function releaseBlock(r, current){
       if(can('reception','accountant')) h += '<button class="btn ghost" id="rCancel" data-id="'+r.id+'">'+(ME.role==='accountant'?'إرجاع للاستقبال':'إلغاء الطلب')+'</button>';
     } else if(r.state === 'paid'){
       h += '<div class="msg ok" style="margin-top:8px">✓ سدّد العميل المبلغ في الصندوق — فاتورة <b class="mono">'+esc(r.invoice_label)+'</b></div>';
-      if(can('reception')) h += '<button class="btn ok big" id="rExit" data-id="'+r.id+'">إصدار أمر الخروج</button>';
+      if(can('reception','accountant')) h += '<button class="btn ok big" id="rExit" data-id="'+r.id+'">إصدار أمر الخروج</button>';
       h += ' <a class="btn ghost" href="#print/'+r.vehicle_id+'/'+r.id+'/inv">الفاتورة</a>';
     } else if(r.state === 'exit_issued'){
       h += '<div class="msg '+(r.prep_state==='ready'?'ok':r.prep_state==='problem'?'err':'warn')+'" style="margin-top:8px">'+esc(prepText(r))+'</div>';
@@ -1228,6 +1229,7 @@ function viewReleaseQueue(V){
       V.innerHTML = '<div class="card"><h2>استعلام عن مركبة</h2><div class="row"><input class="grow" id="q" style="border:1px solid var(--line);border-radius:9px;padding:10px 12px;font-size:16px" placeholder="رقم اللوحة أو رقم الإيواء أو رقم الهيكل" onkeydown="if(event.key===\'Enter\')doSearch()"><button class="btn" onclick="doSearch()">بحث</button></div><div id="res"></div></div>'
         + '<div class="card"><h2>سدّدوا — أصدر أمر الخروج ('+paid.length+')</h2>' + relList(paid, 'لا يوجد') + '</div>'
         + '<div class="card"><h2>بانتظار السداد في الصندوق ('+wait.length+')</h2>' + relList(wait, 'لا يوجد') + '</div>'
+        + '<div class="card"><h2>أوامر خروج سارية لم تخرج بعد ('+(q.active||[]).length+')</h2>' + relList(q.active||[], 'لا يوجد', function(r){ return '#print/'+r.vehicle_id+'/'+r.id+'/exit'; }) + '</div>'
         + '<div class="card"><h2>أوامر الخروج اليوم ('+q.done.length+')</h2>' + relList(q.done, 'لا يوجد') + '</div>'
         + '<p class="muted center" style="padding:4px">تتحدث القائمة تلقائياً</p>';
       var tb = $('tab_release'); if(tb && paid.length) tb.innerHTML = 'أمر الخروج<span class="badge mono">'+paid.length+'</span>';
@@ -1244,7 +1246,8 @@ function relList(rows, empty, href){
     return '<li onclick="go(\''+link+'\')"><div class="grow"><div class="t">'+esc(vehName(r.vehicle))+' '+relTag(r.state)+'</div>'
       + '<div class="s">'+esc(r.vehicle.site_name)+(r.vehicle.impound_no?' — إيواء <span class="mono">'+esc(r.vehicle.impound_no)+'</span>':'')
       + ' — '+esc(r.customer_name||'')+' — الاستقبال: '+esc(r.requested_name)+' '+fmtDT(r.requested_at)
-      + (r.invoice_label ? ' — <span class="mono">'+esc(r.invoice_label)+'</span>' : '') + '</div></div>'
+      + (r.invoice_label ? ' — <span class="mono">'+esc(r.invoice_label)+'</span>' : '')
+      + (r.state === 'exit_issued' && !r.exit_used_at ? '<br>أمر الخروج: '+esc(r.exit_name||'')+' '+fmtDT(r.exit_issued_at)+' — '+esc(prepText(r)) : '') + '</div></div>'
       + '<span class="amt mono">'+money(r.amount)+'</span></li>';
   }).join('') + '</ul>';
 }
@@ -1672,11 +1675,10 @@ function viewGate(V, p){
     + '<button class="btn amber big" id="gScan">📷 امسح الباركود</button>'
     + '<div class="row" style="margin-top:10px"><input class="grow mono" id="gCode" inputmode="numeric" maxlength="6" placeholder="رمز الخروج" style="border:1px solid var(--line);border-radius:9px;padding:10px 12px;font-size:20px;letter-spacing:4px" value="'+esc(code)+'">'
     + '<button class="btn" id="gGo">تحقق</button></div><div id="gMsg"></div></div><div id="gRes"></div>'
-    + '<div class="card" id="prepCard"><h2>أوامر خروج بانتظار التجهيز</h2><div id="prepList"><div class="center muted">جارٍ التحميل…</div></div>'
+    + (can('guard','dhahban') ? '<div class="card" id="prepCard"><h2>أوامر خروج بانتظار التجهيز</h2><div id="prepList"><div class="center muted">جارٍ التحميل…</div></div>'
     + (('Notification' in window) && Notification.permission === 'default' ? '<button class="btn ghost" id="prepNotif" style="margin-top:8px">🔔 تفعيل تنبيهات الجوال</button>' : '')
-    + '<p class="muted center" style="padding:4px">تتحدث القائمة تلقائياً</p></div>';
-  prepList();
-  autoRefresh(prepList);
+    + '<p class="muted center" style="padding:4px">تتحدث القائمة تلقائياً</p></div>' : '');
+  if($('prepList')){ prepList(); autoRefresh(prepList); }
   if($('prepNotif')) $('prepNotif').onclick = function(){ Notification.requestPermission().then(function(){ $('prepNotif').remove(); }); };
   function check(c){
     $('gMsg').innerHTML = ''; $('gRes').innerHTML = '<div class="center muted">جارٍ التحقق…</div>';
@@ -1693,7 +1695,7 @@ function viewGate(V, p){
       + kv('العميل', [r.customer_name, r.customer_phone].filter(Boolean).join(' — '))
       + kv('الفاتورة', r.invoice_label, true) + kv('صالح حتى', fmtDT(r.exit_expires_at))
       + (used ? kv('خرجت', (r.used_name||'') + ' — ' + fmtDT(r.exit_used_at)) : '') + prepKv(r) + '</dl>';
-    if(r.gate_ok && can('guard','dhahban')) h += '<p class="muted" style="margin:8px 0">طابق اللوحة ورقم الهيكل مع المركبة قبل التأكيد.</p><button class="btn ok big" id="gOut">✓ تأكيد خروج المركبة</button>';
+    if(r.gate_ok && can('guard','dhahban','accountant')) h += '<p class="muted" style="margin:8px 0">طابق اللوحة ورقم الهيكل مع المركبة قبل التأكيد.</p><button class="btn ok big" id="gOut">✓ تأكيد خروج المركبة</button>';
     h += ' <a class="btn ghost" href="#v/'+v.id+'">ملف المركبة</a></div>';
     $('gRes').innerHTML = h;
     if($('gOut')) $('gOut').onclick = function(){
