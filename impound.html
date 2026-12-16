@@ -468,7 +468,8 @@ function go(h){ if(location.hash === h) route(); else location.hash = h; }
 window.addEventListener('hashchange', route);
 
 function tabs(){
-  if(ME.role === 'driver'){ $('tabs').innerHTML = '<a href="#acct" class="on">حسابي</a>'; return; }
+  if(ME.role === 'driver'){ var dc = (location.hash||'').split('/')[0].split('?')[0] === '#dq';
+    $('tabs').innerHTML = '<a href="#acct" class="'+(dc?'':'on')+'">حسابي</a><a href="#dq" class="'+(dc?'on':'')+'">استعلام مركبة</a>'; return; }
   var t = ME.role === 'reception' ? [] : [['#dash','المتابعة']];  // الاستقبال بلا تبويب المتابعة
   if(can('guard','dhahban')) t.push(['#new','إيواء جديد'], ['#incoming','قادمة إليك'], ['#gate','خروج مركبة']);
   if(can('data_entry')) t.push(['#review','المراجعة']);
@@ -503,11 +504,11 @@ function route(){
   var r = {'#dash':viewDash,'#new':viewIntake,'#incoming':viewIncoming,'#review':viewReview,'#list':viewList,
            '#v':viewVehicle,'#drivers':viewDrivers,'#staff':viewStaff,'#outbox':viewOutbox,
            '#release':viewReleaseQueue,'#cashier':viewCashier,'#print':viewPrint,'#gate':viewGate,
-           '#accounts':viewAccounts,'#acct':viewAcct,'#daNew':viewDaNew,
+           '#accounts':viewAccounts,'#acct':viewAcct,'#daNew':viewDaNew,'#dq':viewDriverLookup,
            '#vouchers':viewVouchers,'#vnew':viewVoucherNew,'#vch':viewVoucher,'#reports':viewReports,'#daEdit':viewDaEdit,
            '#invEdit':viewInvoiceEdit,'#quotes':viewQuotes,'#quote':viewQuote,'#qedit':viewQuoteEdit}[p[0].split('?')[0]] || viewDash;
   if(ME.role === 'reception' && r === viewDash) r = viewReleaseQueue;
-  if(ME.role === 'driver' && r !== viewAcct && r !== viewDaNew && r !== viewOutbox) r = viewAcct;
+  if(ME.role === 'driver' && r !== viewAcct && r !== viewDaNew && r !== viewOutbox && r !== viewDriverLookup) r = viewAcct;
   r(V, p.slice(1));
 }
 
@@ -1676,10 +1677,10 @@ function viewAccounts(V){
 function daReviewList(list){
   return '<ul class="list">' + list.map(function(e){
     var amt = +e.credit || +e.debit;
-    return '<li style="cursor:default;flex-wrap:wrap"><div class="grow"><div class="t">'+esc(e.driver_name)+' · '+esc(DA_KIND[e.kind])+' · <span class="mono">'+money(amt)+'</span>'+(e.debit>0?' (عليه)':' (له)')+'</div>'
+    return '<li style="cursor:default;flex-wrap:wrap"><div class="grow"><div class="t">'+esc(e.driver_name)+' · '+esc(DA_KIND[e.kind])+' · '+(amt ? '<span class="mono">'+money(amt)+'</span>'+(e.debit>0?' (عليه)':' (له)') : '<span style="color:var(--amber)">بدون أجرة، اكتبها ثم اعتمد</span>')+'</div>'
       + '<div class="s">'+esc(e.entry_date)+' · '+esc(daDesc(e))+(e.notes?' · '+esc(e.notes):'')+(e.photos && e.photos.length ? ' · <a href="#" onclick="daPhotos(this);return false" data-p="'+esc(JSON.stringify(e.photos))+'">'+e.photos.length+' صور</a>' : '')+'</div></div>'
       + (e.status === 'pending'
-          ? '<input class="mono" style="width:90px;border:1px solid var(--line);border-radius:8px;padding:8px" id="ra'+e.id+'" value="'+amt+'" inputmode="decimal">'
+          ? '<input class="mono" style="width:90px;border:1px solid var(--line);border-radius:8px;padding:8px" id="ra'+e.id+'" value="'+(amt||'')+'" placeholder="الأجرة" inputmode="decimal">'
             + '<button class="btn ok" onclick="daReview('+e.id+',\'approve\')">اعتماد</button><button class="btn ghost" onclick="daReview('+e.id+',\'reject\')">رفض</button>'
           : '<button class="btn ghost" onclick="daReview('+e.id+',\'checked\')">تم التدقيق</button><button class="btn ghost" onclick="go(\'#acct/'+e.driver_id+'?m='+e.entry_date.slice(0,7)+'\')">فتح الكشف</button>')
       + '</li>'; }).join('') + '</ul>';
@@ -1696,6 +1697,14 @@ function daReview(id, action){
   if(action === 'approve'){ amt = parseFloat(($('ra'+id)||{}).value); if(!(amt > 0)){ toast('اكتب المبلغ المعتمد'); return; } }
   rpc('imp_da_review', {p_id:id, p_action:action, p_amount:amt, p_note:note})
     .then(function(){ toast('✓ تم'); route(); }).catch(function(e){ toast(e.message, 4000); });
+}
+function daDelete(id){
+  var e = DA_ENT[id] || {};
+  var amt = +e.credit || +e.debit;
+  var reason = window.prompt('حذف القيد نهائياً: '+(DA_KIND[e.kind]||'قيد')+' '+(amt?money(amt):'')+' بتاريخ '+(e.entry_date||'')+'\nاكتب سبب الحذف:') || '';
+  if(!reason.trim()) return;
+  rpc('imp_da_delete', {p_id:id, p_reason:reason.trim()})
+    .then(function(){ toast('✓ حُذف القيد'); route(); }).catch(function(x){ toast(x.message, 4000); });
 }
 function daPhotos(a){
   var paths = JSON.parse(a.getAttribute('data-p'));
@@ -1724,7 +1733,9 @@ function viewAcct(V, args){
         + (e.review_note ? '<div class="s muted">'+esc(e.review_note)+'</div>' : '') + (e.needs_review && isAcc ? '<div class="s" style="color:var(--amber)">'+esc(e.notes||'يحتاج تدقيق')+'</div>' : '')
         + (e.photos && e.photos.length ? ' <a href="#" onclick="daPhotos(this);return false" data-p="'+esc(JSON.stringify(e.photos))+'">📎</a>' : '')
         + (isAcc && e.edited_at ? ' <span class="tag legacy" title="'+esc((e.edited_by||'')+' — '+fmtDT(e.edited_at))+'">عُدّل</span>' : '')
-        + (isAcc && e.status !== 'rejected' ? ' <a class="noprint" href="#daEdit/'+e.id+'" title="تعديل القيد">✎ تعديل</a>' : '') + '</td>'
+        + (e.status === 'pending' && !(+e.credit) && !(+e.debit) ? ' <span class="tag s1">بدون أجرة — يحددها المحاسب</span>' : '')
+        + (isAcc && e.status !== 'rejected' ? ' <a class="noprint" href="#daEdit/'+e.id+'" title="تعديل القيد">✎ تعديل</a>' : '')
+        + (isAcc ? ' <a class="noprint" href="#" style="color:var(--danger)" onclick="daDelete('+e.id+');return false" title="حذف القيد نهائياً">🗑 حذف</a>' : '') + '</td>'
         + '<td class="mono">'+(+e.debit ? money(e.debit) : '')+'</td><td class="mono">'+(+e.credit ? money(e.credit) : '')+'</td>'
         + '<td class="mono">'+(counts ? money(run) : '')+'</td></tr>';
     }).join('');
@@ -1845,9 +1856,34 @@ function parseZatca(raw){
   } catch(e){ return null; }
 }
 
+/* ===== استعلام السائق عن المركبات: الموجودة والتي خرجت، بدون صور ===== */
+function viewDriverLookup(V){
+  V.innerHTML = '<div class="card"><h2>استعلام مركبة</h2><p class="muted" style="margin-bottom:10px">اكتب جزءاً من اللوحة أو رقم الإيواء. بدون بحث تظهر آخر المركبات التي خرجت.</p>'
+    + '<div class="row"><input id="dqQ" class="grow" style="border:1px solid var(--line);border-radius:9px;padding:10px" placeholder="مثل: ر و ا 4071 أو 4071" value="'+esc(hashArgs().q||'')+'"><button class="btn" id="dqGo">بحث</button></div>'
+    + '<div id="dqR" style="margin-top:12px"><div class="center muted">جارٍ التحميل…</div></div></div>';
+  function run(){
+    var q = $('dqQ').value.trim();
+    $('dqR').innerHTML = '<div class="center muted">جارٍ البحث…</div>';
+    rpc('imp_driver_vehicle_lookup', {p_q:q}).then(function(rows){
+      if(!rows.length){ $('dqR').innerHTML = '<div class="muted">لا توجد مركبة بهذا الرقم</div>'; return; }
+      $('dqR').innerHTML = (q ? '' : '<h3 style="margin:0 0 8px">آخر المركبات التي خرجت</h3>') + '<ul class="list">' + rows.map(function(v){
+        var out = +v.status === 7;
+        return '<li style="cursor:default;flex-wrap:wrap"><div class="grow"><div class="t"><span class="mono">'+esc(v.plate||'—')+'</span> · '+esc([v.make_model,v.color].filter(Boolean).join(' ')||'—')
+          + ' <span class="tag '+(out?'s7':'s2')+'">'+esc(out ? 'خرجت' : 'موجودة في الحجز')+'</span></div>'
+          + '<div class="s">'+esc(v.site||'')+(v.impound_no?' · إيواء <span class="mono">'+esc(v.impound_no)+'</span>':'')
+          + (v.entry_at?' · دخلت '+esc(String(v.entry_at).slice(0,10)):'')+(out && v.exit_at?' · خرجت '+esc(String(v.exit_at).slice(0,10)):'')+(!out?' · '+esc(STATUS[v.status]||''):'')+'</div></div>'
+          + (out && v.plate ? '<a class="btn ghost" href="#daNew/trip?plate='+encodeURIComponent(v.plate)+'">+ مشوار بدون أجرة</a>' : '')
+          + '</li>'; }).join('') + '</ul>';
+    }).catch(function(e){ $('dqR').innerHTML = '<div class="msg err">'+esc(e.message)+'</div>'; });
+  }
+  $('dqGo').onclick = run;
+  $('dqQ').onkeydown = function(ev){ if(ev.key === 'Enter') run(); };
+  run();
+}
+
 /* ===== تسجيل قيد: مشوار، فاتورة (بالباركود أو يدوية)، دفعة، خصم، تسوية ===== */
 function viewDaNew(V, args){
-  var mode = args[0] || 'trip', did = ME.role === 'driver' ? null : (parseInt(args[1]) || null);
+  var mode = (args[0] || 'trip').split('?')[0], did = ME.role === 'driver' ? null : (parseInt(args[1]) || null);
   var kind = mode === 'scan' ? 'expense' : mode;
   if(ME.role === 'driver' && ['trip','expense','scan'].indexOf(mode) < 0){ go('#acct'); return; }
   if(ME.role !== 'driver' && !did){ go('#accounts'); return; }
@@ -1865,9 +1901,9 @@ function viewDaNew(V, args){
       + fld('daInv','رقم الفاتورة','class="mono"') + fld('daDate','تاريخ الفاتورة','type="date" value="'+todayISO()+'"')
       + fld('daAmt','المبلغ الإجمالي (شامل الضريبة)','class="mono" inputmode="decimal"') + fld('daVatAmt','مبلغ الضريبة','class="mono" inputmode="decimal"') + '</div>';
   } else if(kind === 'trip'){
-    h += '<div class="grid2">' + fld('daDate','التاريخ','type="date" value="'+todayISO()+'"') + fld('daPlate','رقم لوحة المركبة المنقولة','placeholder="مثل: ر و ا 4071"')
+    h += '<div class="grid2">' + fld('daDate','التاريخ','type="date" value="'+todayISO()+'"') + fld('daPlate','رقم لوحة المركبة المنقولة','placeholder="مثل: ر و ا 4071" value="'+esc(hashArgs().plate||'')+'"')
       + fld('daFrom','من','placeholder="مثلاً: ذهبان"') + fld('daTo','إلى','placeholder="مثلاً: الخمرة"')
-      + fld('daAmt','الأجرة المطلوبة','class="mono" inputmode="decimal"', ME.role==='driver' ? 'يراجعها المحاسب ويعتمد المبلغ النهائي' : '') + '</div>'
+      + fld('daAmt','الأجرة المطلوبة'+(ME.role==='driver'?' (اختيارية للمركبة التي خرجت)':''),'class="mono" inputmode="decimal"', ME.role==='driver' ? 'يراجعها المحاسب ويعتمد المبلغ النهائي. إذا كانت المركبة قد خرجت يمكنك تركها فارغة، والمحاسب يحددها.' : '') + '</div>'
       + '<div class="field"><label for="daDesc">وصف (نوع المركبة أو المشوار)</label><input id="daDesc" placeholder="مثلاً: كامري"></div>'
       + '<button class="btn ghost" id="daMore">📷 صورة (اختيارية)</button><div id="daPh" class="photos" style="margin-top:8px"></div>';
   } else {
@@ -1914,19 +1950,21 @@ function viewDaNew(V, args){
   $('daSave').onclick = function(){
     var amt = parseFloat(String($('daAmt').value).replace(/[^\d.\-]/g,''));
     var msg = '';
-    if(!(amt > 0) && !(kind === 'adjust' && amt)) msg = 'اكتب المبلغ';
+    var noAmt = kind === 'trip' && ME.role === 'driver' && !$('daAmt').value.trim();
+    if(noAmt && !$('daPlate').value.trim()) msg = 'اكتب رقم اللوحة، أو اكتب الأجرة';
+    else if(!noAmt && !(amt > 0) && !(kind === 'adjust' && amt)) msg = 'اكتب المبلغ';
     else if(kind === 'expense' && ME.role === 'driver' && !F.photos.length) msg = 'صوّر الفاتورة أولاً';
     else if(kind === 'expense' && !$('daDesc').value.trim() && !$('daVendor').value.trim()) msg = 'اكتب البيان (مثلاً: ديزل)';
     else if(kind === 'trip' && !$('daPlate').value.trim() && !$('daDesc').value.trim()) msg = 'اكتب رقم اللوحة أو وصف المشوار';
     if(msg){ $('daMsg').innerHTML = '<div class="msg err">'+esc(msg)+'</div>'; window.scrollTo(0,0); return; }
-    var data = {kind: kind === 'adjust' && $('daOpen') && $('daOpen').checked ? 'opening' : kind, driver_id: did, amount: amt,
+    var data = {kind: kind === 'adjust' && $('daOpen') && $('daOpen').checked ? 'opening' : kind, driver_id: did, amount: noAmt ? '' : amt,
                 entry_date: $('daDate').value, description: $('daDesc').value.trim(), notes: $('daNotes').value.trim()};
     if(kind === 'trip'){ data.plate = $('daPlate').value.trim(); data.from_place = $('daFrom').value.trim(); data.to_place = $('daTo').value.trim(); }
     if(kind === 'expense'){
       data.entry_mode = F.qr ? 'scan' : 'manual'; data.qr_raw = F.qr; data.vendor = $('daVendor').value.trim(); data.vat_no = $('daVat').value.trim();
       data.invoice_no = $('daInv').value.trim(); data.vat_amount = $('daVatAmt').value.trim(); data.invoice_at = F.invoice_at || '';
     }
-    var it = {client_ref: uuid(), type:'da_entry', label: (DA_KIND[data.kind]||'قيد') + ' ' + money(amt), data: data,
+    var it = {client_ref: uuid(), type:'da_entry', label: (DA_KIND[data.kind]||'قيد') + ' ' + (noAmt ? 'بدون أجرة' : money(amt)), data: data,
               photos: F.photos.map(function(p){ return {kind:'invoice', blob:p.blob}; })};
     $('daSave').disabled = true;
     submitOp(it, function(res, queued){
@@ -2486,7 +2524,7 @@ function showLogin(msg){
   rpc('imp_session').then(function(s){
     ME = s; ME.all_sites.forEach(function(x){ SITES[x.code] = x.name; });
     $('whoName').textContent = s.name; $('roleName').textContent = ROLE_NAMES[s.role] || s.role;
-    if(s.role === 'driver' && !/^#(acct|daNew|outbox)/.test(location.hash)) location.replace('#acct');
+    if(s.role === 'driver' && !/^#(acct|daNew|outbox|dq)/.test(location.hash)) location.replace('#acct');
     route(); processOutbox();
   }).catch(function(e){
     if(/NO_ACCESS/.test(e.code||'')) showLogin('ليست لك صلاحية في نظام الإيواء بعد');
