@@ -2305,6 +2305,7 @@ function voucherList(rows, empty){
   }).join('') + '</ul>';
 }
 
+var VMANUAL = '__manual';
 function viewVoucherNew(V, p){
   var kind = (p[0]||'').split('?')[0];
   if(!VK[kind]) { go('#vouchers'); return; }
@@ -2318,8 +2319,8 @@ function viewVoucherNew(V, p){
     + (pay ? '<div class="field"><label>المستفيد</label><div class="row">'
         + '<label class="chk"><input type="radio" name="vBt" value="internal"> مستفيد داخلي (موظف)</label>'
         + '<label class="chk"><input type="radio" name="vBt" value="external" checked> مستفيد خارجي</label></div></div>'
-        + '<div class="field" id="vStaffBox" style="display:none"><label>اسم الموظف</label><select id="vStaff"><option value="">— اختر الموظف —</option></select></div>' : '')
-    + '<div class="row" id="vExtBox"><div class="field grow"><label>'+(pay?'اسم المستفيد':'استلمنا من')+'</label><input id="vParty"></div>'
+        + '<div class="field" id="vStaffBox" style="display:none"><label>اسم الموظف</label><select id="vStaff"><option value="">— اختر الموظف —</option><option value="'+VMANUAL+'">✎ إدخال يدوي (اسم غير موجود في القائمة)</option></select></div>' : '')
+    + '<div class="row" id="vExtBox"><div class="field grow"><label id="vPartyLbl">'+(pay?'اسم المستفيد':'استلمنا من')+'</label><input id="vParty"></div>'
     + '<div class="field grow"><label>الجوال</label><input id="vPhone" class="mono" inputmode="tel"></div></div>'
     + '<div class="row"><div class="field grow"><label>طريقة الدفع</label><select id="vMethod">'+Object.keys(VMETHOD).map(function(k){ return '<option value="'+k+'">'+VMETHOD[k]+'</option>'; }).join('')+'</select></div>'
     + '<div class="field grow"><label>رقم الحوالة / الشيك / العملية</label><input id="vRef" class="mono"></div></div>'
@@ -2337,18 +2338,23 @@ function viewVoucherNew(V, p){
   function radio(n){ var x = document.querySelector('input[name="'+n+'"]:checked'); return x ? x.value : ''; }
   function syncPay(){
     if(!pay) return;
-    var internal = radio('vBt') === 'internal';
+    var internal = radio('vBt') === 'internal', manual = internal && $('vStaff').value === VMANUAL;
     $('vStaffBox').style.display = internal ? '' : 'none';
-    $('vExtBox').style.display = internal ? 'none' : '';
+    $('vExtBox').style.display = internal && !manual ? 'none' : '';
+    $('vPartyLbl').textContent = manual ? 'اسم المستفيد الداخلي' : 'اسم المستفيد';
     $('vVehBox').style.display = radio('vCb') === 'vehicle' ? '' : 'none';
   }
   if(pay){
     Array.prototype.forEach.call(document.querySelectorAll('input[name="vBt"],input[name="vCb"]'), function(r){ r.onchange = syncPay; });
+    $('vStaff').onchange = function(){ syncPay(); if(this.value === VMANUAL) $('vParty').focus(); };
     if(qs.get('vehicle')) document.querySelector('input[name="vCb"][value="vehicle"]').checked = true;
     syncPay();
     rpc('imp_staff_pick').then(function(list){
+      var cur = $('vStaff').value;
       $('vStaff').innerHTML = '<option value="">— اختر الموظف —</option>' + list.map(function(x){
-        return '<option value="'+esc(x.username)+'">'+esc(x.name)+' — '+esc(ROLE_NAMES[x.role]||x.role)+'</option>'; }).join('');
+        return '<option value="'+esc(x.username)+'">'+esc(x.name)+' — '+esc(ROLE_NAMES[x.role]||x.role)+'</option>'; }).join('')
+        + '<option value="'+VMANUAL+'">✎ إدخال يدوي (اسم غير موجود في القائمة)</option>';
+      $('vStaff').value = cur; syncPay();
     }).catch(function(e){ toast(e.message, 4000); });
   }
   $('vAmt').oninput = function(){ var n = parseFloat(this.value.replace(/,/g,'')); $('vWords').textContent = n > 0 ? tafqit(n) : ''; };
@@ -2388,14 +2394,16 @@ function viewVoucherNew(V, p){
     var btn = this, amt = $('vAmt').value.replace(/,/g,'').trim();
     if(!(parseFloat(amt) > 0)){ $('vMsg').innerHTML = '<div class="msg err">اكتب المبلغ</div>'; return; }
     var bt = pay ? radio('vBt') : 'external', cb = pay ? radio('vCb') : null;
-    if(bt === 'internal' && !$('vStaff').value){ $('vMsg').innerHTML = '<div class="msg err">اختر الموظف المستفيد</div>'; return; }
+    var manual = bt === 'internal' && $('vStaff').value === VMANUAL;
+    if(bt === 'internal' && !$('vStaff').value){ $('vMsg').innerHTML = '<div class="msg err">اختر الموظف المستفيد أو «إدخال يدوي»</div>'; return; }
+    if(manual && !$('vParty').value.trim()){ $('vMsg').innerHTML = '<div class="msg err">اكتب اسم المستفيد الداخلي</div>'; return; }
     if(cb === 'vehicle' && !veh){ $('vMsg').innerHTML = '<div class="msg err">اختر المركبة التي يُحمَّل عليها المبلغ</div>'; return; }
     var data = {kind:kind, client_ref:ref, voucher_date:$('vDate').value, amount:amt, party_name:$('vParty').value, party_phone:$('vPhone').value,
                 method:$('vMethod').value, reference:$('vRef').value, category:$('vCat').value, purpose:$('vPurpose').value,
                 vehicle_id: veh ? veh.id : null, driver_id:$('vDrv').value || null, notes:$('vNotes').value,
                 paid_now: pay && $('vPaidNow').checked,
-                beneficiary_type: bt, beneficiary_staff: bt === 'internal' ? $('vStaff').value : null, cost_bearer: cb};
-    if(bt === 'internal'){ data.party_name = ''; data.party_phone = ''; }
+                beneficiary_type: bt, beneficiary_staff: bt === 'internal' && !manual ? $('vStaff').value : null, cost_bearer: cb};
+    if(bt === 'internal' && !manual){ data.party_name = ''; data.party_phone = ''; }
     if(cb === 'establishment') data.vehicle_id = null;
     btn.disabled = true;
     rpc('imp_voucher_save', {p_data:data}).then(function(v){ VPEND.at = 0; toast('✓ صدر '+VK[kind]+' رقم '+v.no); go('#vch/'+v.id); })
@@ -2662,7 +2670,7 @@ function finReport(r){
     + grp('المصروف حسب طريقة الدفع', pm.by_method, function(x){ return VMETHOD[x.method] || x.method; }) + '</div></div>';
   if(pm.vehicles.length) h += '<div class="card"><h3>المصروف المحمّل على المركبات</h3>' + rTable(['المركبة','عدد الأوامر','المبلغ (ر.س)'], pm.vehicles.map(function(x){
       return '<tr style="cursor:pointer" onclick="go(\'#v/'+x.id+'\')"><td>'+esc(vehName(x))+(x.impound_no?' <span class="muted mono">'+esc(x.impound_no)+'</span>':'')+'</td><td class="mono">'+x.n+'</td><td class="mono">'+money(x.total)+'</td></tr>'; })) + '</div>';
-  if(pm.staff.length) h += grp('المصروف للموظفين', pm.staff, function(x){ return x.name || x.username; });
+  if(pm.staff.length) h += grp('المصروف للموظفين', pm.staff, function(x){ return (x.name || x.username) + (x.manual ? ' (إدخال يدوي)' : ''); });
   if(c.by_day.length) h += grp('تحصيل الصندوق اليومي', c.by_day, function(x){ return x.day; });
   var DK = {opening:'رصيد افتتاحي', trip:'مشاوير', expense:'فواتير مصروف', payment:'دفعات للسائقين', deduction:'خصومات', adjust:'تسويات', other:'أخرى'};
   if(r.drivers.length) h += '<div class="card"><h3>حسابات السائقين (المعتمد في الفترة)</h3>' + rTable(['البند','العدد','له (دائن)','عليه (مدين)'], r.drivers.map(function(x){
