@@ -856,7 +856,7 @@ function renderVehicle(V, v){
 }
 function kv(k, val, mono){ return (val === null || val === undefined || val === '') ? '' : '<dt>'+esc(k)+'</dt><dd'+(mono?' class="mono"':'')+'>'+esc(val)+'</dd>'; }
 function auditLabel(a){ return {intake:'تسجيل دخول',review:'مراجعة وحفظ',edit:'تعديل',belongings:'صور مقتنيات',transfer_send:'إرسال للنقل',transfer_receive:'استلام بعد النقل',
-  release_request:'إرسال المبلغ للصندوق',release_cancel:'إلغاء طلب أمر الخروج',payment:'سداد في الصندوق',exit_order:'أمر خروج',gate_exit:'خروج من البوابة',exit_prep:'تجهيز الحارس للمركبة',
+  release_request:'إرسال المبلغ للصندوق',release_cancel:'إلغاء طلب أمر الخروج',payment:'سداد في الصندوق',exit_order:'أمر خروج',gate_exit:'خروج من البوابة',exit_prep:'تجهيز الحارس للمركبة',exit_void:'إلغاء أمر الخروج',release_void:'إلغاء الطلب والفاتورة',
   handover_upload:'رفع نموذج تسليم المركبة',handover_override:'اعتماد المدير لنموذج التسليم',
   voucher_payment:'أمر صرف',voucher_receipt:'سند قبض',voucher_pay:'تنفيذ الصرف',voucher_cancel:'إلغاء سند',voucher_notes:'تعديل الملاحظات',voucher_staff_sign:'توقيع الموظف',voucher_party_sign:'توقيع الطرف الآخر'}[a] || a; }
 function auditText(a){
@@ -1162,6 +1162,7 @@ function releaseBlock(r, current){
     + (r.invoice_no ? kv('الفاتورة', r.invoice_label, true) + kv('القبض', (r.paid_name||'') + ' — ' + (PAY[r.pay_method]||'') + ' — ' + fmtDT(r.paid_at)) + kv('ملاحظة الصندوق', r.pay_note)
         + (r.edited_at ? kv('عُدّلت الفاتورة', (r.edited_name||'') + ' — ' + fmtDT(r.edited_at) + (r.edit_count > 1 ? ' ('+r.edit_count+' مرات)' : '')) : '') : '')
     + (r.exit_code ? kv('رمز الخروج', r.exit_code, true) + kv('صالح حتى', fmtDT(r.exit_expires_at)) : '')
+    + (r.exit_void_at ? kv('أُلغي أمر خروج سابق', (r.exit_void_by||'') + ' — ' + fmtDT(r.exit_void_at)) + kv('سبب إلغاء أمر الخروج', r.exit_void_reason) : '')
     + (r.state==='cancelled' ? kv('أُلغي', (r.cancelled_by||'') + ' — ' + fmtDT(r.cancelled_at)) + kv('السبب', r.cancel_reason) : '')
     + '</dl>';
   if(current){
@@ -1176,6 +1177,11 @@ function releaseBlock(r, current){
     } else if(r.state === 'exit_issued'){
       h += '<div class="msg '+(r.prep_state==='ready'?'ok':r.prep_state==='problem'?'err':'warn')+'" style="margin-top:8px">'+esc(prepText(r))+'</div>';
       h += '<div class="row" style="margin-top:8px"><a class="btn" href="#print/'+r.vehicle_id+'/'+r.id+'/exit">أمر الخروج</a><a class="btn ghost" href="#print/'+r.vehicle_id+'/'+r.id+'/inv">الفاتورة</a></div>';
+    }
+    if((r.state === 'paid' || r.state === 'exit_issued') && can('accountant')){
+      h += '<div class="row" style="margin-top:8px">'
+        + (r.state === 'exit_issued' ? '<button class="btn ghost" data-xc="exit" data-id="'+r.id+'">إلغاء أمر الخروج'+(r.exit_used_at?' (وإرجاع المركبة)':'')+'</button>' : '')
+        + '<button class="btn danger" data-xc="all" data-id="'+r.id+'">إلغاء الطلب والفاتورة</button></div>';
     }
   }
   return h + '</div>';
@@ -1194,6 +1200,19 @@ function bindRelease(v, cur, reload){
     var why = window.prompt(ME.role==='accountant' ? 'سبب الإرجاع للاستقبال:' : 'سبب الإلغاء:'); if(!why) return;
     rpc('imp_release_cancel', {p_release:+this.getAttribute('data-id'), p_reason:why}).then(function(){ toast('تم'); go(location.hash); }).catch(function(e){ toast(e.message, 4000); });
   };
+  Array.prototype.forEach.call(document.querySelectorAll('[data-xc]'), function(b){
+    b.onclick = function(){
+      var all = b.getAttribute('data-xc') === 'all';
+      var why = window.prompt(all
+        ? 'إلغاء الطلب كاملاً: يُلغى أمر الخروج والفاتورة وترجع المركبة لحالتها قبل الطلب. إعادة المبلغ للعميل تكون بأمر صرف.\nاكتب السبب:'
+        : 'إلغاء أمر الخروج: الرمز والباركود يتوقفان، ويبقى السداد، والاستقبال يُصدر أمراً جديداً عند الحاجة.' + (cur && cur.exit_used_at ? '\nسُجّل خروج المركبة، وسيُلغى الخروج وترجع داخل الحجز.' : '') + '\nاكتب السبب:');
+      if(!why || !why.trim()) return;
+      b.disabled = true;
+      rpc('imp_exit_cancel', {p_release:+b.getAttribute('data-id'), p_mode: all ? 'all' : 'exit', p_reason:why})
+        .then(function(){ toast(all ? '✓ أُلغي الطلب والفاتورة' : '✓ أُلغي أمر الخروج'); go(location.hash); })
+        .catch(function(e){ b.disabled = false; toast(e.message, 4000); });
+    };
+  });
   if($('rExit')) $('rExit').onclick = function(){
     var id = +this.getAttribute('data-id'); this.disabled = true;
     rpc('imp_release_exit', {p_release:id}).then(function(){ go('#print/'+v.id+'/'+id+'/exit'); })
