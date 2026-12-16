@@ -14,6 +14,10 @@
  *   customer_phone, items: [{desc, amount}], method, note, reason }
  * يُحفظ التعديل أولاً في قاعدة الإيواء (هي التي تتحقق من الصلاحية والمبالغ)، ثم يُحدَّث
  * صف الفاتورة NQ نفسه في ورقة «الفواتير» وبنودها، ويُسجَّل «تعديل» في السجل. الرقم لا يتغيّر.
+ *
+ * البحث عن فاتورة مركبة (المحاسب والمدير، لأمر خروج مباشر): { action: 'impound_invoice_lookup', token, q }
+ * q = رقم الفاتورة أو اللوحة (أو أرقامها). يعيد آخر 20 فاتورة مطابقة: الرقم، التاريخ، اللوحة،
+ * العميل، الإجمالي، طريقة الدفع، والحالة. لا يغيّر شيئاً.
  */
 
 const IMP_ITEM = 'أجور إيواء';
@@ -25,6 +29,7 @@ function doPost(e) {
     const body = JSON.parse((e && e.postData && e.postData.contents) || '{}');
     if (body.action === 'impound_invoice') out = issueImpoundInvoice_(body);
     else if (body.action === 'impound_invoice_edit') out = editImpoundInvoice_(body);
+    else if (body.action === 'impound_invoice_lookup') out = lookupImpoundInvoices_(body);
     else throw new Error('عملية غير معروفة');
     out.ok = true;
   } catch (err) {
@@ -187,4 +192,45 @@ function editImpoundInvoice_(b) {
     }
   }
   return { number: number || null, release: rel, sheet_updated: sheet_updated };
+}
+
+// ---------- البحث عن فاتورة مركبة في ورقة «الفواتير» ----------
+function impNormPlate_(p) {
+  return String(p || '')
+    .replace(/[٠-٩]/g, function (d) { return '٠١٢٣٤٥٦٧٨٩'.indexOf(d); })
+    .replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').replace(/ـ/g, '')
+    .replace(/\s+/g, '').toUpperCase();
+}
+
+function lookupImpoundInvoices_(b) {
+  const token = String(b.token || '');
+  requireAuth_(token, false);
+  const me = impRpc_('imp_session', { p_token: token });
+  if (['accountant', 'manager'].indexOf(me.role) < 0) throw new Error('NOT_ALLOWED');
+  const q = String(b.q || '').trim();
+  if (!q) throw new Error('اكتب رقم الفاتورة أو اللوحة');
+  const key = impNormPlate_(q), digits = key.replace(/\D/g, ''), onlyDigits = /^\d+$/.test(key);
+
+  const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SH_INVOICES);
+  const rows = sh.getDataRange().getValues();
+  const out = [];
+  for (let i = rows.length - 1; i >= 1 && out.length < 20; i--) {
+    const r = rows[i];
+    const num = String(r[0] || '').trim();
+    if (!num) continue;
+    const plate = impNormPlate_(r[2]);
+    const hit = num.toUpperCase() === q.toUpperCase()
+      || (key.length >= 3 && plate.indexOf(key) >= 0)
+      || (onlyDigits && digits.length >= 3 && plate.replace(/\D/g, '') === digits);
+    if (!hit) continue;
+    const when = r[1] instanceof Date ? r[1].toISOString() : String(r[1] || '');
+    const status = String(r[C_STATUS - 1] || '');
+    out.push({
+      number: num, date: when, plate: String(r[2] || ''), make_model: String(r[3] || ''),
+      desc: String(r[5] || ''), customer: String(r[IMP_COL.customer - 1] || ''), phone: String(r[IMP_COL.phone - 1] || ''),
+      total: Number(r[IMP_COL.total - 1]) || 0, pay: String(r[IMP_COL.pay - 1] || ''), notes: String(r[10] || ''),
+      status: status, cancelled: status === ST_CANCELLED
+    });
+  }
+  return { rows: out };
 }
