@@ -170,6 +170,10 @@ details summary{cursor:pointer;font-weight:700;margin:6px 0}
 .sealbox img{position:absolute;-webkit-print-color-adjust:exact;print-color-adjust:exact}
 .sealbox img.st{width:135px;left:8px;top:20px;opacity:.93}
 .sealbox img.sg{width:140px;right:6px;top:48px}
+/* عرض السعر */
+.qto{line-height:1.9;font-size:15px}
+table.qt th,table.qt td{text-align:center}
+table.qt td:nth-child(2){text-align:right}
 /* بيان المكافحة بكليشة إدارة المضبوطات */
 .mkpage{background:#fff;color:#000;max-width:800px;margin:0 auto 16px;padding:16px 20px;border:1px solid var(--line);border-radius:8px}
 .mkhd{display:grid;grid-template-columns:1fr 120px 1fr;align-items:center;gap:8px}
@@ -473,11 +477,14 @@ function tabs(){
   t.push(['#list','المركبات'], ['#drivers','السائقون']);
   if(can('accountant')) t.push(['#accounts','حسابات السائقين']);
   if(can('accountant','reception','dhahban')) t.push(['#vouchers','السندات']);
+  if(can('accountant')) t.push(['#quotes','عروض الأسعار']);
   if(can('accountant','data_entry','reception')) t.push(['#reports','التقارير']);
   if(can()) t.push(['#staff','الموظفون']);
   var cur = (location.hash||'#dash').split('/')[0].split('?')[0];
   if(cur==='#vnew' || cur==='#vch') cur = '#vouchers';
   if(cur==='#daEdit' || cur==='#acct') cur = '#accounts';
+  if(cur==='#quote' || cur==='#qedit') cur = '#quotes';
+  if(cur==='#invEdit') cur = '#cashier';
   $('tabs').innerHTML = t.map(function(x){ return '<a href="'+x[0]+'" class="'+(x[0]===cur?'on':'')+'" id="tab_'+x[0].slice(1)+'">'+x[1]+'</a>'; }).join('');
 }
 
@@ -492,7 +499,8 @@ function route(){
            '#v':viewVehicle,'#drivers':viewDrivers,'#staff':viewStaff,'#outbox':viewOutbox,
            '#release':viewReleaseQueue,'#cashier':viewCashier,'#print':viewPrint,'#gate':viewGate,
            '#accounts':viewAccounts,'#acct':viewAcct,'#daNew':viewDaNew,
-           '#vouchers':viewVouchers,'#vnew':viewVoucherNew,'#vch':viewVoucher,'#reports':viewReports,'#daEdit':viewDaEdit}[p[0].split('?')[0]] || viewDash;
+           '#vouchers':viewVouchers,'#vnew':viewVoucherNew,'#vch':viewVoucher,'#reports':viewReports,'#daEdit':viewDaEdit,
+           '#invEdit':viewInvoiceEdit,'#quotes':viewQuotes,'#quote':viewQuote,'#qedit':viewQuoteEdit}[p[0].split('?')[0]] || viewDash;
   if(ME.role === 'driver' && r !== viewAcct && r !== viewDaNew && r !== viewOutbox) r = viewAcct;
   r(V, p.slice(1));
 }
@@ -1139,7 +1147,8 @@ function releaseBlock(r, current){
     + kv('الاستقبال', r.requested_name + ' — ' + fmtDT(r.requested_at))
     + kv('العميل', [r.customer_name, r.customer_phone].filter(Boolean).join(' — '))
     + kv('ملاحظة', r.note)
-    + (r.invoice_no ? kv('الفاتورة', r.invoice_label, true) + kv('القبض', (r.paid_name||'') + ' — ' + (PAY[r.pay_method]||'') + ' — ' + fmtDT(r.paid_at)) + kv('ملاحظة الصندوق', r.pay_note) : '')
+    + (r.invoice_no ? kv('الفاتورة', r.invoice_label, true) + kv('القبض', (r.paid_name||'') + ' — ' + (PAY[r.pay_method]||'') + ' — ' + fmtDT(r.paid_at)) + kv('ملاحظة الصندوق', r.pay_note)
+        + (r.edited_at ? kv('عُدّلت الفاتورة', (r.edited_name||'') + ' — ' + fmtDT(r.edited_at) + (r.edit_count > 1 ? ' ('+r.edit_count+' مرات)' : '')) : '') : '')
     + (r.exit_code ? kv('رمز الخروج', r.exit_code, true) + kv('صالح حتى', fmtDT(r.exit_expires_at)) : '')
     + (r.state==='cancelled' ? kv('أُلغي', (r.cancelled_by||'') + ' — ' + fmtDT(r.cancelled_at)) + kv('السبب', r.cancel_reason) : '')
     + '</dl>';
@@ -1309,7 +1318,8 @@ function viewPrint(V, p){
       + kv('رقم الهيكل', v.vin, true) + kv('رقم الإيواء', v.impound_no, true) + kv('الموقع', v.site_name)
       + kv('تاريخ الدخول', fmtDate(v.entry_at)) + kv('العميل', r.customer_name) + kv('الجوال', r.customer_phone, true) + '</dl><hr>'
       + (isExit ? '<dl class="kv">' + kv('الفاتورة', r.invoice_label, true) + kv('السداد', 'مسددة — ' + fmtDT(r.paid_at)) + kv('أصدره', (r.exit_name||'') + ' — ' + fmtDT(r.exit_issued_at)) + '</dl>'
-               : '<table class="t"><tr><th>البند</th><th>المبلغ (ر.س)</th></tr><tr><td>أجور إيواء</td><td class="mono">'+money(r.amount)+'</td></tr>'
+               : '<table class="t"><tr><th>البند</th><th>المبلغ (ر.س)</th></tr>'
+                 + invItems(r).map(function(x){ return '<tr><td>'+esc(x.desc)+'</td><td class="mono">'+money(x.amount)+'</td></tr>'; }).join('')
                  + '<tr><th>الإجمالي</th><th class="mono">'+money(r.amount)+'</th></tr></table>'
                  + '<dl class="kv" style="margin-top:8px">' + kv('طريقة الدفع', PAY[r.pay_method]) + kv('التاريخ', fmtDT(r.paid_at)) + kv('أمين الصندوق', r.paid_name) + '</dl>'
                  + '<p class="muted" style="margin-top:6px">المؤسسة غير مسجلة في ضريبة القيمة المضافة.</p>')
@@ -1320,11 +1330,216 @@ function viewPrint(V, p){
       : ORG.name+'\nفاتورة إيواء '+r.invoice_label+'\nالمركبة: '+vehName(v)+'\nالمبلغ: '+money(r.amount)+' ر.س — مسددة';
     var wa = 'https://wa.me/'+waPhone(r.customer_phone)+'?text='+encodeURIComponent(msg);
     V.innerHTML = '<div class="row noprint" style="margin-bottom:10px"><a class="btn ghost" href="#v/'+v.id+'">→ ملف المركبة</a><span class="grow"></span>'
+      + (!isExit && can('accountant') ? '<a class="btn ghost" href="#invEdit/'+v.id+'/'+r.id+'">✎ تعديل الفاتورة</a>' : '')
       + sealToggle() + '<a class="btn ok" target="_blank" rel="noopener" href="'+esc(wa)+'">إرسال واتساب</a><button class="btn" onclick="window.print()">طباعة</button></div>'
+      + (!isExit && r.edited_at ? '<p class="muted noprint" style="margin-bottom:8px">عُدّلت هذه الفاتورة: '+esc(r.edited_name||'')+' — '+fmtDT(r.edited_at)+'</p>' : '')
       + '<div class="card">' + doc + '</div>'
       + (isExit && !r.customer_phone ? '<p class="muted noprint">العميل بلا جوال: اكتب له رمز الخروج على ورقة، والحارس يكتبه في شاشة «خروج مركبة».</p>' : '');
     if(isExit) qrSvg(gateUrl(r.exit_code)).then(function(svg){ if($('exitQr')) $('exitQr').innerHTML = svg; })
       .catch(function(){ if($('exitQr')) $('exitQr').outerHTML = '<div class="muted noprint">تعذّر رسم الباركود، الرمز يكفي.</div>'; });
+  }).catch(function(e){ fail(V,e); });
+}
+
+/* ---- بنود الفاتورة / العرض ---- */
+// بنود الفاتورة: القديمة بلا بنود تظهر بندًا واحدًا «أجور إيواء» بالمبلغ كاملًا
+function invItems(r){ return (r.items && r.items.length) ? r.items : [{desc:'أجور إيواء', amount:r.amount}]; }
+function num(x){ var n = parseFloat(String(x == null ? '' : x).replace(/[٠-٩]/g, function(d){ return '٠١٢٣٤٥٦٧٨٩'.indexOf(d); }).replace(/,/g,'')); return isNaN(n) ? 0 : n; }
+// محرر بنود بسيط. cols: [{k, label, w, mono}] ؛ sum(row) يعطي إجمالي البند
+function itemsEditor(box, rows, cols, sum, onChange){
+  function line(x){
+    return '<div class="row it" style="gap:6px;margin-bottom:6px;align-items:center">' + cols.map(function(c){
+      return '<input data-k="'+c.k+'" value="'+esc(x[c.k] == null ? '' : x[c.k])+'" placeholder="'+esc(c.label)+'"'
+        + (c.mono ? ' class="mono" inputmode="decimal"' : '')
+        + ' style="'+(c.w ? 'width:'+c.w+';flex:none;' : 'flex:1;min-width:120px;')+'border:1px solid var(--line);border-radius:9px;padding:9px 10px;font-size:15px">';
+    }).join('') + '<button type="button" class="btn ghost" data-x="1" title="حذف البند">✕</button></div>';
+  }
+  box.innerHTML = '<div class="itl"></div><button type="button" class="btn ghost" data-add="1">+ بند</button>';
+  var list = box.querySelector('.itl');
+  function read(){
+    return Array.prototype.map.call(list.querySelectorAll('.it'), function(el){
+      var o = {}; Array.prototype.forEach.call(el.querySelectorAll('input'), function(i){ o[i.getAttribute('data-k')] = i.value.trim(); }); return o;
+    }).filter(function(o){ return cols.some(function(c){ return o[c.k]; }); });
+  }
+  function changed(){ var r = read(); onChange(r, r.reduce(function(t, o){ return t + sum(o); }, 0)); }
+  function add(x){ list.insertAdjacentHTML('beforeend', line(x || {})); }
+  (rows.length ? rows : [{}]).forEach(add);
+  box.onclick = function(e){
+    var t = e.target;
+    if(t.getAttribute('data-add')){ add(); changed(); }
+    if(t.getAttribute('data-x')){ t.parentNode.remove(); if(!list.children.length) add(); changed(); }
+  };
+  box.oninput = changed;
+  changed();
+  return read;
+}
+
+/* ---- تعديل الفاتورة (المحاسب) ---- */
+function viewInvoiceEdit(V, p){
+  var vid = parseInt(p[0],10), rid = parseInt(p[1],10);
+  if(!can('accountant')){ V.innerHTML = '<div class="msg err">تعديل الفاتورة للمحاسب والمدير فقط.</div>'; return; }
+  V.innerHTML = '<div class="center muted">جارٍ التحميل…</div>';
+  rpc('imp_release_get', {p_vehicle:vid}).then(function(list){
+    var r = list.filter(function(x){ return x.id === rid; })[0];
+    if(!r || !r.invoice_no) throw new Error('الفاتورة غير متوفرة');
+    var v = r.vehicle, back = '#print/'+vid+'/'+rid+'/inv';
+    V.innerHTML = '<div class="card"><a href="'+back+'" class="muted">→ رجوع للفاتورة</a>'
+      + '<h2 style="margin-top:6px">تعديل الفاتورة <span class="mono">'+esc(r.invoice_label)+'</span></h2>'
+      + '<p class="muted" style="margin-bottom:10px">'+esc(vehName(v))+(v.impound_no?' — إيواء <span class="mono">'+esc(v.impound_no)+'</span>':'')
+      + ' — سُددت '+fmtDT(r.paid_at)+'. رقم الفاتورة لا يتغيّر، والقيم القديمة تُحفظ في السجل.</p>'
+      + '<div class="row"><div class="field grow"><label>اسم العميل</label><input id="ieName" value="'+esc(r.customer_name)+'"></div>'
+      + '<div class="field grow"><label>الجوال</label><input id="iePhone" class="mono" inputmode="tel" value="'+esc(r.customer_phone)+'"></div></div>'
+      + '<div class="field"><label>البنود</label><div id="ieItems"></div></div>'
+      + '<div class="center" style="padding:6px"><div class="muted">الإجمالي</div><div class="amt big mono" id="ieTot"></div><div class="muted" id="ieWords"></div></div>'
+      + '<div class="row"><div class="field grow"><label>طريقة الدفع</label><select id="ieMethod">'
+      + Object.keys(PAY).map(function(k){ return '<option value="'+k+'"'+(k===r.pay_method?' selected':'')+'>'+PAY[k]+'</option>'; }).join('') + '</select></div>'
+      + '<div class="field grow"><label>ملاحظة الصندوق</label><input id="ieNote" value="'+esc(r.pay_note)+'"></div></div>'
+      + '<div class="field"><label>سبب التعديل (إلزامي)</label><input id="ieWhy" placeholder="مثلاً: خطأ في المبلغ، إضافة رسوم سحب"></div>'
+      + '<div id="ieMsg"></div><button class="btn ok big" id="ieSave">حفظ التعديل</button></div>';
+    var total = 0;
+    var read = itemsEditor($('ieItems'), invItems(r).map(function(x){ return {desc:x.desc, amount:x.amount}; }),
+      [{k:'desc', label:'البند'}, {k:'amount', label:'المبلغ', w:'110px', mono:true}],
+      function(o){ return num(o.amount); },
+      function(rows, t){ total = t; $('ieTot').textContent = money(t); $('ieWords').textContent = t > 0 ? tafqit(t) : ''; });
+    $('ieSave').onclick = function(){
+      var btn = this, items = read().map(function(o){ return {desc:o.desc, amount:num(o.amount)}; });
+      var err = !items.length ? 'أضف بنداً واحداً على الأقل'
+              : items.some(function(x){ return !x.desc || !(x.amount > 0); }) ? 'اكتب وصف كل بند ومبلغه'
+              : !$('ieWhy').value.trim() ? 'اكتب سبب التعديل' : '';
+      if(err){ $('ieMsg').innerHTML = '<div class="msg err">'+err+'</div>'; return; }
+      if(Math.abs(total - Number(r.amount)) > 0.001 && !window.confirm('سيتغيّر الإجمالي من '+money(r.amount)+' إلى '+money(total)+' ر.س. متابعة؟')) return;
+      btn.disabled = true;
+      editInvoice(r, {customer_name:$('ieName').value.trim(), customer_phone:$('iePhone').value.trim(), items:items,
+                      method:$('ieMethod').value, note:$('ieNote').value.trim(), reason:$('ieWhy').value.trim()})
+        .then(function(x){ toast(x.warn || '✓ عُدّلت الفاتورة', x.warn ? 6000 : 2600); go(back); })
+        .catch(function(e){ btn.disabled = false; $('ieMsg').innerHTML = '<div class="msg err">'+esc(e.message)+'</div>'; });
+    };
+  }).catch(function(e){ fail(V,e); });
+}
+// فاتورة برقم NQ: التعديل عبر نظام الفواتير ليتحدّث صفها في ورقة «الفواتير» أيضاً
+function editInvoice(r, d){
+  function direct(warn){
+    return rpc('imp_release_edit', {p_release:r.id, p_customer_name:d.customer_name, p_customer_phone:d.customer_phone,
+      p_items:d.items, p_method:d.method, p_note:d.note, p_reason:d.reason}).then(function(x){ return {release:x, warn:warn}; });
+  }
+  if(!NQ_URL || !r.nq_invoice_no) return direct();
+  var oldScript = '✓ عُدّلت في نظام الإيواء، لكن ورقة فواتير NQ لم تتحدّث (سكربت الفواتير قديم). راجع المدير';
+  return fetch(NQ_URL, {method:'POST', body: JSON.stringify(Object.assign({action:'impound_invoice_edit', token:token, release:r.id}, d))})
+    .catch(function(){ var x=new Error('تعذّر الوصول لنظام الفواتير. تحقق من الشبكة وأعد المحاولة'); x.net=true; throw x; })
+    .then(function(res){ return res.text(); })
+    .then(function(t){
+      var j=null; try{ j=JSON.parse(t); }catch(e){}
+      if(!j || (!j.ok && /عملية غير معروفة/.test(j.error||''))) return direct(oldScript);
+      if(!j.ok){ if(/SESSION_EXPIRED|انتهت الجلسة/.test(j.error||'')) showLogin(); throw new Error(friendly(j.error||'تعذّر تعديل الفاتورة')); }
+      return {release:j.release, warn: j.sheet_updated ? '' : '✓ عُدّلت الفاتورة، ولم يُعثر على صفها في ورقة فواتير NQ'};
+    });
+}
+
+/* ---- عروض الأسعار (المحاسب) ---- */
+var Q_INTRO = 'يسرّنا في مؤسسة الصميل أن نتقدّم لكم بعرض السعر التالي:';
+var Q_TERMS = 'الأسعار بالريال السعودي.';
+function qLine(x){ return Math.round(num(x.qty || 1) * num(x.price) * 100) / 100; }
+function viewQuotes(V){
+  if(!can('accountant')){ V.innerHTML = '<div class="msg err">عروض الأسعار للمحاسب والمدير فقط.</div>'; return; }
+  var qs = new URLSearchParams((location.hash.split('?')[1])||''), q = qs.get('q') || '';
+  V.innerHTML = '<div class="card"><div class="row"><h2 class="grow" style="margin:0">عروض الأسعار</h2><a class="btn ok" href="#qedit/new">+ عرض سعر جديد</a></div>'
+    + '<div class="row" style="margin-top:10px"><input class="grow" id="qfQ" value="'+esc(q)+'" style="border:1px solid var(--line);border-radius:9px;padding:10px 12px;font-size:16px" placeholder="رقم العرض أو الجهة أو الجوال أو الموضوع">'
+    + '<button class="btn" id="qfGo">بحث</button></div><div id="qLst" class="muted" style="margin-top:10px">جارٍ التحميل…</div></div>';
+  function apply(){ go('#quotes?q='+encodeURIComponent($('qfQ').value.trim())); }
+  $('qfGo').onclick = apply; $('qfQ').onkeydown = function(e){ if(e.key==='Enter') apply(); };
+  rpc('imp_quote_list', {p_q:q, p_limit:200}).then(function(rows){
+    $('qLst').innerHTML = !rows.length ? '<div class="muted" style="padding:10px 0">لا توجد عروض أسعار</div>' : '<ul class="list">' + rows.map(function(x){
+      return '<li onclick="go(\'#quote/'+x.id+'\')" style="'+(x.status==='cancelled'?'opacity:.55':'')+'"><div class="grow"><div class="t"><span class="mono">'+esc(x.no)+'</span> — '+esc(x.to_name)
+        + (x.status==='cancelled' ? ' <span class="tag vcancelled">ملغى</span>' : '') + '</div>'
+        + '<div class="s">'+fmtDate(x.quote_date)+(x.subject?' · '+esc(x.subject):'')+(x.to_attn?' · عناية '+esc(x.to_attn):'')+' · '+esc(x.created_name)+'</div></div>'
+        + '<b class="mono">'+vMoney(x.total)+'</b></li>';
+    }).join('') + '</ul>';
+  }).catch(function(e){ fail($('qLst'), e); });
+}
+function viewQuoteEdit(V, p){
+  if(!can('accountant')){ V.innerHTML = '<div class="msg err">عروض الأسعار للمحاسب والمدير فقط.</div>'; return; }
+  var id = parseInt(p[0],10) || null, qs = new URLSearchParams((location.hash.split('?')[1])||''), copy = parseInt(qs.get('copy')||'0',10);
+  var src = id || copy;
+  V.innerHTML = '<div class="center muted">جارٍ التحميل…</div>';
+  (src ? rpc('imp_quote_get', {p_id:src}) : Promise.resolve(null)).then(function(q){
+    if(id && q.status === 'cancelled') throw new Error('العرض ملغى ولا يُعدّل. انسخه في عرض جديد.');
+    q = q || {intro:Q_INTRO, terms:Q_TERMS, valid_days:15, items:[]};
+    var date = id ? q.quote_date : todayISO();
+    V.innerHTML = '<div class="card"><a href="'+(id?'#quote/'+id:'#quotes')+'" class="muted">→ رجوع</a>'
+      + '<h2 style="margin-top:6px">'+(id ? 'تعديل عرض السعر <span class="mono">'+esc(q.no)+'</span>' : 'عرض سعر جديد')+'</h2>'
+      + '<div class="field"><label>موجّه إلى (السادة / …)</label><input id="qeTo" value="'+esc(q.to_name||'')+'" placeholder="مثلاً: شركة … أو الأستاذ …"></div>'
+      + '<div class="row"><div class="field grow"><label>عناية (اختياري)</label><input id="qeAttn" value="'+esc(q.to_attn||'')+'" placeholder="مثلاً: مدير المشتريات"></div>'
+      + '<div class="field grow"><label>جوال الجهة (للواتساب)</label><input id="qePhone" class="mono" inputmode="tel" value="'+esc(q.to_phone||'')+'"></div></div>'
+      + '<div class="field"><label>الموضوع</label><input id="qeSubj" value="'+esc(q.subject||'')+'" placeholder="مثلاً: عرض سعر إيواء مركبات"></div>'
+      + '<div class="row"><div class="field grow"><label>التاريخ</label><input type="date" id="qeDate" value="'+esc(date)+'"></div>'
+      + '<div class="field grow"><label>مدة الصلاحية (يوم)</label><input id="qeValid" class="mono" inputmode="numeric" value="'+esc(q.valid_days||15)+'"></div></div>'
+      + '<div class="field"><label>المقدمة</label><textarea id="qeIntro">'+esc(q.intro||'')+'</textarea></div>'
+      + '<div class="field"><label>البنود</label><div id="qeItems"></div></div>'
+      + '<div class="center" style="padding:6px"><div class="muted">الإجمالي</div><div class="amt big mono" id="qeTot"></div><div class="muted" id="qeWords"></div></div>'
+      + '<div class="field"><label>الشروط والملاحظات (سطر لكل شرط)</label><textarea id="qeTerms">'+esc(q.terms||'')+'</textarea></div>'
+      + '<div id="qeMsg"></div><button class="btn ok big" id="qeSave">'+(id ? 'حفظ التعديل' : 'إصدار عرض السعر')+'</button></div>';
+    var read = itemsEditor($('qeItems'), (q.items||[]).map(function(x){ return {desc:x.desc, qty:x.qty, price:x.price}; }),
+      [{k:'desc', label:'البيان'}, {k:'qty', label:'الكمية', w:'70px', mono:true}, {k:'price', label:'سعر الوحدة', w:'100px', mono:true}],
+      qLine, function(rows, t){ $('qeTot').textContent = vMoney(t); $('qeWords').textContent = t > 0 ? tafqit(t) : ''; });
+    $('qeSave').onclick = function(){
+      var btn = this, items = read().map(function(o){ return {desc:o.desc, qty: o.qty ? num(o.qty) : 1, price:num(o.price)}; });
+      var err = !$('qeTo').value.trim() ? 'اكتب اسم الجهة أو الشخص الموجّه إليه العرض'
+              : !items.length ? 'أضف بنداً واحداً على الأقل'
+              : items.some(function(x){ return !x.desc || !(x.qty > 0) || !(x.price >= 0); }) ? 'اكتب البيان والكمية والسعر لكل بند' : '';
+      if(err){ $('qeMsg').innerHTML = '<div class="msg err">'+err+'</div>'; return; }
+      btn.disabled = true;
+      rpc('imp_quote_save', {p_id:id, p_data:{to_name:$('qeTo').value, to_attn:$('qeAttn').value, to_phone:$('qePhone').value,
+          subject:$('qeSubj').value, quote_date:$('qeDate').value, valid_days:$('qeValid').value, intro:$('qeIntro').value,
+          terms:$('qeTerms').value, items:items}})
+        .then(function(x){ toast(id ? '✓ حُفظ التعديل' : '✓ صدر عرض السعر '+x.no); go('#quote/'+x.id); })
+        .catch(function(e){ btn.disabled = false; $('qeMsg').innerHTML = '<div class="msg err">'+esc(e.message)+'</div>'; });
+    };
+  }).catch(function(e){ fail(V,e); });
+}
+function viewQuote(V, p){
+  if(!can('accountant')){ V.innerHTML = '<div class="msg err">عروض الأسعار للمحاسب والمدير فقط.</div>'; return; }
+  var id = parseInt(p[0],10);
+  V.innerHTML = '<div class="center muted">جارٍ التحميل…</div>';
+  rpc('imp_quote_get', {p_id:id}).then(function(q){
+    var void_ = q.status === 'cancelled';
+    var until = new Date(q.quote_date); until.setDate(until.getDate() + Number(q.valid_days||0));
+    var terms = String(q.terms||'').split(/\n+/).map(function(t){ return t.replace(/^\s*[-•*]\s*/, '').trim(); }).filter(Boolean);
+    terms.push('المؤسسة غير مسجلة في ضريبة القيمة المضافة.');
+    var doc = '<div class="card voucher qdoc'+(void_?' void':'')+'">'
+      + '<div class="row" style="border-bottom:2px solid var(--deep);padding-bottom:10px;margin-bottom:12px"><div class="grow"><b class="display" style="font-size:18px">'+esc(ORG.name)+'</b><div class="muted">مركز إيواء المركبات — سجل تجاري <span class="mono">'+ORG.cr+'</span></div></div>'
+      + '<div style="text-align:center"><h2 style="margin:0;font-size:22px">عرض سعر</h2>'+(void_?'<span class="tag vcancelled">ملغى</span>':'')+'</div>'
+      + '<div class="grow" style="text-align:left"><div>رقم <b class="mono">'+esc(q.no)+'</b></div><div>التاريخ <span class="mono">'+esc(q.quote_date)+'</span></div></div></div>'
+      + '<div class="qto"><div><b>السادة / '+esc(q.to_name)+'</b> <span style="margin-inline-start:24px">المحترمين</span></div>'
+      + (q.to_attn ? '<div>عناية: '+esc(q.to_attn)+'</div>' : '')
+      + (q.subject ? '<div style="margin-top:6px"><b>الموضوع:</b> '+esc(q.subject)+'</div>' : '') + '</div>'
+      + '<p style="margin:12px 0 4px">السلام عليكم ورحمة الله وبركاته، وبعد:</p>'
+      + (q.intro ? '<p style="margin:0 0 10px;white-space:pre-wrap">'+esc(q.intro)+'</p>' : '')
+      + '<table class="t qt"><tr><th>#</th><th>البيان</th><th>الكمية</th><th>سعر الوحدة</th><th>الإجمالي (ر.س)</th></tr>'
+      + q.items.map(function(x, i){ return '<tr><td class="mono">'+(i+1)+'</td><td>'+esc(x.desc)+'</td><td class="mono">'+esc(x.qty)+'</td><td class="mono">'+vMoney(x.price)+'</td><td class="mono">'+vMoney(qLine(x))+'</td></tr>'; }).join('')
+      + '<tr><th colspan="4">الإجمالي</th><th class="mono">'+vMoney(q.total)+'</th></tr></table>'
+      + '<div class="muted" style="margin:6px 0 12px">'+esc(tafqit(q.total))+'</div>'
+      + '<div><b>الشروط:</b><ul style="margin:4px 20px 0 0">'
+      + '<li>العرض صالح لمدة '+esc(q.valid_days)+' يوماً من تاريخه (حتى <span class="mono">'+until.toISOString().slice(0,10)+'</span>).</li>'
+      + terms.map(function(t){ return '<li>'+esc(t)+'</li>'; }).join('') + '</ul></div>'
+      + '<p style="margin-top:14px">وتقبّلوا وافر التحية والتقدير،،،</p>'
+      + '<div style="text-align:left;font-weight:700;margin-top:4px">'+esc(ORG.name)+'</div>'
+      + sealBox() + '</div>';
+    var msg = ORG.name+'\nعرض سعر رقم '+q.no+'\nإلى: '+q.to_name+(q.subject?'\nالموضوع: '+q.subject:'')+'\n'
+      + q.items.map(function(x){ return '- '+x.desc+' ('+x.qty+' × '+vMoney(x.price)+') = '+vMoney(qLine(x)); }).join('\n')
+      + '\nالإجمالي: '+vMoney(q.total)+' ر.س\nصالح لمدة '+q.valid_days+' يوماً.';
+    var wa = 'https://wa.me/'+waPhone(q.to_phone)+'?text='+encodeURIComponent(msg);
+    V.innerHTML = '<div class="noprint row" style="margin-bottom:10px"><a class="btn ghost" href="#quotes">← عروض الأسعار</a><span class="grow"></span>'
+      + (void_ ? '' : '<a class="btn ghost" href="#qedit/'+q.id+'">✎ تعديل</a>') + '<a class="btn ghost" href="#qedit/new?copy='+q.id+'">نسخ في عرض جديد</a>'
+      + sealToggle() + '<a class="btn ok" target="_blank" rel="noopener" href="'+esc(wa)+'">إرسال واتساب</a><button class="btn" onclick="window.print()">🖨 طباعة</button></div>'
+      + doc
+      + '<div class="card noprint"><div class="muted">أصدره '+esc(q.created_name)+' — '+fmtDT(q.created_at)
+      + (q.updated_at ? ' · آخر تعديل '+esc(q.updated_name||'')+' — '+fmtDT(q.updated_at) : '')
+      + (void_ ? ' · السبب: '+esc(q.cancel_reason) : '') + '</div>'
+      + (void_ ? '' : '<details style="margin-top:8px"><summary>إلغاء العرض</summary><div class="field"><input id="qcR" placeholder="سبب الإلغاء"></div><button class="btn danger" id="qCancel">إلغاء العرض</button></details>')
+      + '</div>';
+    if($('qCancel')) $('qCancel').onclick = function(){
+      var why = $('qcR').value.trim(); if(!why){ toast('اكتب سبب الإلغاء'); return; }
+      rpc('imp_quote_cancel', {p_id:q.id, p_reason:why}).then(function(){ toast('أُلغي العرض'); viewQuote(V, p); }).catch(function(e){ toast(e.message, 4000); });
+    };
   }).catch(function(e){ fail(V,e); });
 }
 
