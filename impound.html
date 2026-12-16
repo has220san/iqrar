@@ -133,6 +133,11 @@ table.t th{color:var(--muted);font-weight:700;font-size:12.5px}
 .relbox{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-top:8px}
 .doc hr{border:0;border-top:1px solid var(--line);margin:10px 0}
 .doc .code{font-size:42px;letter-spacing:8px;font-weight:700}
+.qr{display:inline-block;background:#fff;padding:8px;line-height:0}
+.qr svg{width:170px;height:170px;display:block}
+.gate{padding:18px;border-radius:12px;text-align:center;font-size:20px;font-weight:700;margin:10px 0}
+.gate.ok{background:#e6f6ec;color:var(--ok)}
+.gate.bad{background:#fdecea;color:var(--danger)}
 @media print{.top,nav.tabs,.noprint,.toast{display:none!important}body{background:#fff}main{padding:0}.card{border:0}}
 details summary{cursor:pointer;font-weight:700;margin:6px 0}
 .tag.vissued{background:var(--amber-soft);color:var(--amber)}
@@ -434,7 +439,7 @@ window.addEventListener('hashchange', route);
 function tabs(){
   if(ME.role === 'driver'){ $('tabs').innerHTML = '<a href="#acct" class="on">حسابي</a>'; return; }
   var t = [['#dash','المتابعة']];
-  if(can('guard','dhahban')) t.push(['#new','إيواء جديد'], ['#incoming','قادمة إليك']);
+  if(can('guard','dhahban')) t.push(['#new','إيواء جديد'], ['#incoming','قادمة إليك'], ['#gate','خروج مركبة']);
   if(can('data_entry')) t.push(['#review','المراجعة']);
   if(can('reception')) t.push(['#release','أمر الخروج']);
   if(can('accountant')) t.push(['#cashier','الصندوق']);
@@ -458,7 +463,7 @@ function route(){
   var V = $('view'); window.scrollTo(0,0);
   var r = {'#dash':viewDash,'#new':viewIntake,'#incoming':viewIncoming,'#review':viewReview,'#list':viewList,
            '#v':viewVehicle,'#drivers':viewDrivers,'#staff':viewStaff,'#outbox':viewOutbox,
-           '#release':viewReleaseQueue,'#cashier':viewCashier,'#print':viewPrint,
+           '#release':viewReleaseQueue,'#cashier':viewCashier,'#print':viewPrint,'#gate':viewGate,
            '#accounts':viewAccounts,'#acct':viewAcct,'#daNew':viewDaNew,
            '#vouchers':viewVouchers,'#vnew':viewVoucherNew,'#vch':viewVoucher,'#reports':viewReports,'#daEdit':viewDaEdit}[p[0].split('?')[0]] || viewDash;
   if(ME.role === 'driver' && r !== viewAcct && r !== viewDaNew && r !== viewOutbox) r = viewAcct;
@@ -804,7 +809,7 @@ function renderVehicle(V, v){
 }
 function kv(k, val, mono){ return (val === null || val === undefined || val === '') ? '' : '<dt>'+esc(k)+'</dt><dd'+(mono?' class="mono"':'')+'>'+esc(val)+'</dd>'; }
 function auditLabel(a){ return {intake:'تسجيل دخول',review:'مراجعة وحفظ',edit:'تعديل',belongings:'صور مقتنيات',transfer_send:'إرسال للنقل',transfer_receive:'استلام بعد النقل',
-  release_request:'إرسال المبلغ للصندوق',release_cancel:'إلغاء طلب أمر الخروج',payment:'سداد في الصندوق',exit_order:'أمر خروج',
+  release_request:'إرسال المبلغ للصندوق',release_cancel:'إلغاء طلب أمر الخروج',payment:'سداد في الصندوق',exit_order:'أمر خروج',gate_exit:'خروج من البوابة',
   handover_upload:'رفع نموذج تسليم المركبة',handover_override:'اعتماد المدير لنموذج التسليم',
   voucher_payment:'أمر صرف',voucher_receipt:'سند قبض',voucher_pay:'تنفيذ الصرف',voucher_cancel:'إلغاء سند',voucher_notes:'تعديل الملاحظات',voucher_staff_sign:'توقيع الموظف',voucher_party_sign:'توقيع الطرف الآخر'}[a] || a; }
 function auditText(a){
@@ -1251,7 +1256,7 @@ function viewPrint(V, p){
     var v = r.vehicle, isExit = kind === 'exit';
     var doc = '<div class="doc"><div class="row"><div class="grow"><h2 style="margin:0">'+esc(ORG.name)+'</h2><div class="muted">سجل تجاري <span class="mono">'+ORG.cr+'</span></div></div>'
       + '<div style="text-align:left"><b>'+(isExit?'أمر خروج مركبة':'فاتورة إيواء')+'</b><div class="mono">'+esc(r.invoice_label)+'</div></div></div><hr>'
-      + (isExit ? '<div class="center" style="padding:6px"><div class="muted">رمز الخروج</div><div class="code mono">'+esc(r.exit_code)+'</div>'
+      + (isExit ? '<div class="center" style="padding:6px"><div class="qr" id="exitQr"></div><div class="muted">رمز الخروج</div><div class="code mono">'+esc(r.exit_code)+'</div>'
           + '<div class="muted">صالح حتى '+fmtDT(r.exit_expires_at)+(r.exit_valid?'':' — <b style="color:var(--danger)">منتهٍ</b>')+'</div></div><hr>' : '')
       + '<dl class="kv">' + kv('المركبة', vehName(v)) + kv('النوع واللون', [v.make_model, v.color].filter(Boolean).join(' — '))
       + kv('رقم الهيكل', v.vin, true) + kv('رقم الإيواء', v.impound_no, true) + kv('الموقع', v.site_name)
@@ -1264,13 +1269,84 @@ function viewPrint(V, p){
       + '</div>';
     var msg = isExit
       ? ORG.name+'\nأمر خروج مركبة '+vehName(v)+'\nرمز الخروج: '+r.exit_code+'\nالموقع: '+v.site_name+'\nصالح حتى: '+fmtDT(r.exit_expires_at)+'\nالفاتورة: '+r.invoice_label
+        +'\nباركود الخروج (اعرضه على الحارس): '+exitQrPage(r.exit_code)
       : ORG.name+'\nفاتورة إيواء '+r.invoice_label+'\nالمركبة: '+vehName(v)+'\nالمبلغ: '+money(r.amount)+' ر.س — مسددة';
     var wa = 'https://wa.me/'+waPhone(r.customer_phone)+'?text='+encodeURIComponent(msg);
     V.innerHTML = '<div class="row noprint" style="margin-bottom:10px"><a class="btn ghost" href="#v/'+v.id+'">→ ملف المركبة</a><span class="grow"></span>'
       + '<a class="btn ok" target="_blank" rel="noopener" href="'+esc(wa)+'">إرسال واتساب</a><button class="btn" onclick="window.print()">طباعة</button></div>'
       + '<div class="card">' + doc + '</div>'
-      + (isExit && !r.customer_phone ? '<p class="muted noprint">العميل بلا جوال: اكتب له رمز الخروج على ورقة، والحارس يبحث برقم اللوحة أو الرمز.</p>' : '');
+      + (isExit && !r.customer_phone ? '<p class="muted noprint">العميل بلا جوال: اكتب له رمز الخروج على ورقة، والحارس يكتبه في شاشة «خروج مركبة».</p>' : '');
+    if(isExit) qrSvg(gateUrl(r.exit_code)).then(function(svg){ if($('exitQr')) $('exitQr').innerHTML = svg; })
+      .catch(function(){ if($('exitQr')) $('exitQr').outerHTML = '<div class="muted noprint">تعذّر رسم الباركود، الرمز يكفي.</div>'; });
   }).catch(function(e){ fail(V,e); });
+}
+
+/* ---- باركود أمر الخروج ---- */
+// الباركود يحمل رابط بوابة الخروج ومعه الرمز: الحارس يمسحه بكاميرا الجوال أو من شاشة «خروج مركبة»
+function gateUrl(code){ return location.origin + location.pathname + '#gate/' + code; }
+function exitQrPage(code){ return location.origin + location.pathname.replace(/[^\/]*$/, '') + 'exit.html?c=' + code; }
+function qrSvg(text){
+  return loadZxing().then(function(Z){
+    var h = new Map(); h.set(Z.EncodeHintType.MARGIN, 2); h.set(Z.EncodeHintType.ERROR_CORRECTION, Z.QRCodeDecoderErrorCorrectionLevel.M);
+    var m = new Z.QRCodeWriter().encode(text, Z.BarcodeFormat.QR_CODE, 0, 0, h), n = m.getWidth(), d = '';
+    for(var y = 0; y < n; y++) for(var x = 0; x < n; x++) if(m.get(x, y)) d += 'M'+x+' '+y+'h1v1h-1z';
+    return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 '+n+' '+n+'" shape-rendering="crispEdges"><rect width="'+n+'" height="'+n+'" fill="#fff"/><path d="'+d+'" fill="#000"/></svg>';
+  });
+}
+// يستخرج رمز الخروج (6 أرقام) من نص الباركود: رابط البوابة أو رابط صفحة العميل أو الرمز وحده
+function exitCodeFrom(raw){
+  raw = String(raw||'').replace(/[٠-٩]/g, function(d){ return '٠١٢٣٤٥٦٧٨٩'.indexOf(d); });
+  var m = raw.match(/(?:#gate\/|[?&]c=)(\d{6})\b/) || raw.match(/^\s*(\d{6})\s*$/);
+  return m ? m[1] : '';
+}
+
+/* ---- شاشة «خروج مركبة» (الحارس) ---- */
+function viewGate(V, p){
+  var code = exitCodeFrom(p[0] ? '#gate/' + p[0] : '');
+  V.innerHTML = '<div class="card"><h2>خروج مركبة</h2><p class="muted" style="margin-bottom:8px">امسح باركود أمر الخروج من جوال العميل أو الورقة المطبوعة، أو اكتب رمز الخروج (6 أرقام).</p>'
+    + '<button class="btn amber big" id="gScan">📷 امسح الباركود</button>'
+    + '<div class="row" style="margin-top:10px"><input class="grow mono" id="gCode" inputmode="numeric" maxlength="6" placeholder="رمز الخروج" style="border:1px solid var(--line);border-radius:9px;padding:10px 12px;font-size:20px;letter-spacing:4px" value="'+esc(code)+'">'
+    + '<button class="btn" id="gGo">تحقق</button></div><div id="gMsg"></div></div><div id="gRes"></div>';
+  function check(c){
+    $('gMsg').innerHTML = ''; $('gRes').innerHTML = '<div class="center muted">جارٍ التحقق…</div>';
+    return rpc('imp_exit_check', {p_code:c}).then(show).catch(function(e){ $('gRes').innerHTML = '<div class="gate bad">✗ '+esc(e.message)+'</div>'; });
+  }
+  function show(r, done){
+    var v = r.vehicle, used = !!r.exit_used_at;
+    var h = '<div class="card">'
+      + (done ? '<div class="gate ok">✓ تم تسجيل خروج المركبة</div>'
+       : r.gate_ok ? '<div class="gate ok">✓ أمر خروج سارٍ — مسدد</div>'
+                   : '<div class="gate bad">✗ '+esc(r.gate_problem)+'</div>')
+      + '<dl class="kv">' + kv('المركبة', vehName(v)) + kv('النوع واللون', [v.make_model, v.color].filter(Boolean).join(' — '))
+      + kv('رقم الهيكل', v.vin, true) + kv('رقم الإيواء', v.impound_no, true) + kv('الموقع', v.site_name)
+      + kv('العميل', [r.customer_name, r.customer_phone].filter(Boolean).join(' — '))
+      + kv('الفاتورة', r.invoice_label, true) + kv('صالح حتى', fmtDT(r.exit_expires_at))
+      + (used ? kv('خرجت', (r.used_name||'') + ' — ' + fmtDT(r.exit_used_at)) : '') + '</dl>';
+    if(r.gate_ok && can('guard','dhahban')) h += '<p class="muted" style="margin:8px 0">طابق اللوحة ورقم الهيكل مع المركبة قبل التأكيد.</p><button class="btn ok big" id="gOut">✓ تأكيد خروج المركبة</button>';
+    h += ' <a class="btn ghost" href="#v/'+v.id+'">ملف المركبة</a></div>';
+    $('gRes').innerHTML = h;
+    if($('gOut')) $('gOut').onclick = function(){
+      if(!window.confirm('تأكيد خروج '+vehName(v)+'؟')) return;
+      this.disabled = true;
+      rpc('imp_exit_confirm', {p_code:r.exit_code}).then(function(x){ toast('✓ خرجت المركبة'); show(x, true); })
+        .catch(function(e){ $('gOut').disabled = false; toast(e.message, 4000); });
+    };
+  }
+  function go_(){ var c = exitCodeFrom($('gCode').value); if(!c){ $('gMsg').innerHTML = '<div class="msg err">اكتب رمز الخروج من 6 أرقام</div>'; return; } check(c); }
+  $('gGo').onclick = go_;
+  $('gCode').onkeydown = function(e){ if(e.key === 'Enter') go_(); };
+  $('gScan').onclick = function(){
+    pickPhoto(false).then(function(fs){
+      if(!fs.length) return;
+      $('gMsg').innerHTML = '<div class="msg warn">جارٍ قراءة الباركود…</div>';
+      return readBarcode(fs[0]).then(function(raw){
+        var c = exitCodeFrom(raw);
+        if(!c){ $('gMsg').innerHTML = '<div class="msg err">لم يُقرأ باركود أمر خروج. صوّر أقرب أو اكتب الرمز.</div>'; return; }
+        $('gCode').value = c; return check(c);
+      });
+    }).catch(function(e){ $('gMsg').innerHTML = '<div class="msg err">'+esc(e.message)+'</div>'; });
+  };
+  if(code) check(code);
 }
 
 /* ================= السائقون ================= */
