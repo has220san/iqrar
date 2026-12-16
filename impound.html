@@ -162,6 +162,33 @@ details summary{cursor:pointer;font-weight:700;margin:6px 0}
 .sigpad canvas{position:absolute;inset:0;width:100%;height:100%}
 .sigpad span{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--muted);font-size:13px;pointer-events:none}
 @media(max-width:560px){.vsign{grid-template-columns:1fr}}
+/* الختم والتوقيع (عند الطلب) */
+.sealchk{margin:0;font-size:14px}
+.sealbox{display:flex;justify-content:flex-end}
+.sealbox .seal{position:relative;width:250px;height:160px;margin-top:14px;text-align:center}
+.sealbox .seal .l{font-weight:700;font-size:13px}
+.sealbox img{position:absolute;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.sealbox img.st{width:135px;left:8px;top:20px;opacity:.93}
+.sealbox img.sg{width:140px;right:6px;top:48px}
+/* بيان المكافحة بكليشة إدارة المضبوطات */
+.mkpage{background:#fff;color:#000;max-width:800px;margin:0 auto 16px;padding:16px 20px;border:1px solid var(--line);border-radius:8px}
+.mkhd{display:grid;grid-template-columns:1fr 120px 1fr;align-items:center;gap:8px}
+.mkhd .bs{grid-column:1/-1;text-align:center;font-weight:700;font-size:15px}
+.mkhd .r{text-align:center;font-weight:700;font-size:13px;line-height:1.55}
+.mkhd .c{text-align:center}.mkhd .c img{width:105px}
+.mkhd .lf div{font-weight:700;font-size:13px;margin:7px 0;white-space:nowrap}
+.mkbody{border:1.5px solid #000;border-radius:18px;padding:12px 14px;margin-top:10px}
+.mkbody h3{text-align:center;text-decoration:underline;font-size:16px;margin:4px 0 12px}
+.mkbody table{width:100%;border-collapse:collapse;font-size:13px}
+.mkbody th,.mkbody td{border:1px solid #000;padding:4px 6px;text-align:center}
+.mkbody th{background:#d9d9d9;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.mksign{display:flex;justify-content:space-between;margin-top:26px;font-weight:700;font-size:14px;line-height:1.8}
+.mksign>div{text-align:center;min-width:200px}
+.mkft{display:flex;justify-content:space-between;gap:10px;font-size:12px;margin-top:10px;padding-top:4px;border-top:1px solid #000}
+@media print{
+  .mkpage{border:0;border-radius:0;margin:0;padding:0;max-width:none;break-after:page}
+  .mkpage:last-child{break-after:auto}
+}
 @media print{
   .top,nav.tabs,.noprint,.toast{display:none!important}
   body{background:#fff;padding:0}
@@ -1246,6 +1273,26 @@ function payRelease(id, method, note){
     });
 }
 
+/* ---- الختم والتوقيع: للمدير والمحاسب، لا يظهر إلا إذا اختاره وقت الطباعة ---- */
+// الصور في القاعدة (imp_brand) ولا تُحمَّل إلا عند أول اختيار. كل شاشة تبدأ بدونهما.
+var SEAL = {on:false, img:null};
+function sealCan(){ return !!ME && can('accountant'); }
+function sealToggle(){ SEAL.on = false; return sealCan() ? '<label class="chk noprint sealchk"><input type="checkbox" onchange="sealSet(this)"> إضافة التوقيع والختم</label>' : ''; }
+function sealBox(){ return sealCan() ? '<div class="sealbox"></div>' : ''; }
+function brandImgs(){ return SEAL.img ? Promise.resolve(SEAL.img) : rpc('imp_brand').then(function(b){ SEAL.img = b || {}; return SEAL.img; }); }
+function sealSet(cb){
+  SEAL.on = cb.checked;
+  (SEAL.on ? brandImgs() : Promise.resolve()).then(function(){
+    if(SEAL.on && !SEAL.img.stamp && !SEAL.img.signature){ cb.checked = SEAL.on = false; toast('لم تُرفع صور الختم والتوقيع بعد', 4000); }
+    sealDraw();
+  }).catch(function(e){ cb.checked = SEAL.on = false; toast(e.message, 4000); });
+}
+function sealDraw(){
+  var i = SEAL.img || {}, h = SEAL.on ? '<div class="seal"><div class="l">الختم والتوقيع</div>'
+    + (i.stamp ? '<img class="st" src="'+i.stamp+'" alt="الختم">' : '') + (i.signature ? '<img class="sg" src="'+i.signature+'" alt="التوقيع">' : '') + '</div>' : '';
+  Array.prototype.forEach.call(document.querySelectorAll('.sealbox'), function(b){ b.innerHTML = h; });
+}
+
 /* ---- الفاتورة وأمر الخروج (للطباعة أو الواتساب) ---- */
 function viewPrint(V, p){
   var vid = parseInt(p[0],10), rid = parseInt(p[1],10), kind = p[2] === 'exit' ? 'exit' : 'inv';
@@ -1266,14 +1313,14 @@ function viewPrint(V, p){
                  + '<tr><th>الإجمالي</th><th class="mono">'+money(r.amount)+'</th></tr></table>'
                  + '<dl class="kv" style="margin-top:8px">' + kv('طريقة الدفع', PAY[r.pay_method]) + kv('التاريخ', fmtDT(r.paid_at)) + kv('أمين الصندوق', r.paid_name) + '</dl>'
                  + '<p class="muted" style="margin-top:6px">المؤسسة غير مسجلة في ضريبة القيمة المضافة.</p>')
-      + '</div>';
+      + sealBox() + '</div>';
     var msg = isExit
       ? ORG.name+'\nأمر خروج مركبة '+vehName(v)+'\nرمز الخروج: '+r.exit_code+'\nالموقع: '+v.site_name+'\nصالح حتى: '+fmtDT(r.exit_expires_at)+'\nالفاتورة: '+r.invoice_label
         +'\nباركود الخروج (اعرضه على الحارس): '+exitQrPage(r.exit_code)
       : ORG.name+'\nفاتورة إيواء '+r.invoice_label+'\nالمركبة: '+vehName(v)+'\nالمبلغ: '+money(r.amount)+' ر.س — مسددة';
     var wa = 'https://wa.me/'+waPhone(r.customer_phone)+'?text='+encodeURIComponent(msg);
     V.innerHTML = '<div class="row noprint" style="margin-bottom:10px"><a class="btn ghost" href="#v/'+v.id+'">→ ملف المركبة</a><span class="grow"></span>'
-      + '<a class="btn ok" target="_blank" rel="noopener" href="'+esc(wa)+'">إرسال واتساب</a><button class="btn" onclick="window.print()">طباعة</button></div>'
+      + sealToggle() + '<a class="btn ok" target="_blank" rel="noopener" href="'+esc(wa)+'">إرسال واتساب</a><button class="btn" onclick="window.print()">طباعة</button></div>'
       + '<div class="card">' + doc + '</div>'
       + (isExit && !r.customer_phone ? '<p class="muted noprint">العميل بلا جوال: اكتب له رمز الخروج على ورقة، والحارس يكتبه في شاشة «خروج مركبة».</p>' : '');
     if(isExit) qrSvg(gateUrl(r.exit_code)).then(function(svg){ if($('exitQr')) $('exitQr').innerHTML = svg; })
@@ -1996,7 +2043,7 @@ function sigPad(pre, save, okMsg, v){
 function renderVoucher(V, v){
   var pay = v.kind === 'payment', canAct = can('accountant');
   var veh = v.vehicle ? (v.vehicle.plate || v.vehicle.vin || 'بلا لوحة') + (v.vehicle.impound_no ? ' — إيواء ' + v.vehicle.impound_no : '') : '';
-  var h = '<div class="noprint row" style="margin-bottom:10px"><a class="btn ghost" href="#vouchers">← السندات</a><span class="grow"></span><button class="btn" onclick="window.print()">🖨 طباعة</button></div>';
+  var h = '<div class="noprint row" style="margin-bottom:10px"><a class="btn ghost" href="#vouchers">← السندات</a><span class="grow"></span>'+sealToggle()+'<button class="btn" onclick="window.print()">🖨 طباعة</button></div>';
   h += '<div class="card voucher'+(v.status==='cancelled'?' void':'')+'">'
     + '<div class="row" style="border-bottom:2px solid var(--deep);padding-bottom:10px;margin-bottom:12px"><div class="grow"><b class="display" style="font-size:18px">مؤسسة الصميل</b><div class="muted">مركز إيواء المركبات</div></div>'
     + '<div style="text-align:center"><h2 style="margin:0;font-size:22px">'+VK[v.kind]+'</h2>'+vTag(v.status)+'</div>'
@@ -2017,7 +2064,7 @@ function renderVoucher(V, v){
     + '<div class="field noprint" style="margin-top:14px"><label>ملاحظات</label><textarea id="vnNotes">'+esc(v.notes)+'</textarea>'
     + '<button class="btn ghost" id="vnSave" style="margin-top:6px">حفظ الملاحظات</button></div>'
     + (v.notes ? '<div class="printonly" style="margin-top:12px"><b>ملاحظات:</b> '+esc(v.notes)+'</div>' : '')
-    + voucherSigns(v)
+    + voucherSigns(v) + sealBox()
     + '</div>';
   if(canAct && v.status !== 'cancelled'){
     h += '<div class="card noprint"><h3>إجراءات</h3>'
@@ -2059,20 +2106,87 @@ function vehicleVouchers(v){
 /* ================= التقارير: مركبات + مالي (المحاسب والمدير) ================= */
 function viewReports(V, p){
   if(!can('accountant','data_entry','reception')) return fail(V, new Error('ليست لديك صلاحية على التقارير'));
-  var sub = ((p[0]||'').split('?')[0] === 'fin' && can('accountant')) ? 'fin' : 'veh';
+  var s0 = (p[0]||'').split('?')[0], sub = (s0 === 'fin' || s0 === 'mk') && can('accountant') ? s0 : 'veh';
   var qs = new URLSearchParams((location.hash.split('?')[1])||'');
-  var t = todayISO(), from = qs.get('from') || t.slice(0,8) + '01', to = qs.get('to') || t;
+  var t = todayISO(), from = qs.get('from') || (sub === 'mk' ? t : t.slice(0,8) + '01'), to = qs.get('to') || t, all = qs.get('all') === '1';
+  function url(sb, f, tt, a){ return '#reports/'+sb+'?from='+f+'&to='+tt+(a?'&all=1':''); }
   var bar = '<div class="card noprint"><div class="row" style="margin-bottom:10px">'
-    + '<a class="btn '+(sub==='veh'?'':'ghost')+'" href="#reports/veh?from='+from+'&to='+to+'">المركبات</a>'
-    + (can('accountant') ? '<a class="btn '+(sub==='fin'?'':'ghost')+'" href="#reports/fin?from='+from+'&to='+to+'">المالي</a>' : '')
-    + '<span class="grow"></span><button class="btn ghost" onclick="window.print()">🖨 طباعة</button></div>'
+    + '<a class="btn '+(sub==='veh'?'':'ghost')+'" href="'+url('veh',from,to)+'">المركبات</a>'
+    + (can('accountant') ? '<a class="btn '+(sub==='fin'?'':'ghost')+'" href="'+url('fin',from,to)+'">المالي</a>'
+        + '<a class="btn '+(sub==='mk'?'':'ghost')+'" href="'+url('mk',from,to)+'">بيان المكافحة</a>' : '')
+    + '<span class="grow"></span>' + sealToggle() + '<button class="btn ghost" onclick="window.print()">🖨 طباعة</button></div>'
     + '<div class="row"><div class="field grow" style="margin:0"><label>من تاريخ</label><input type="date" id="rF" value="'+esc(from)+'"></div>'
-    + '<div class="field grow" style="margin:0"><label>إلى تاريخ</label><input type="date" id="rT" value="'+esc(to)+'"></div></div></div>';
+    + '<div class="field grow" style="margin:0"><label>إلى تاريخ</label><input type="date" id="rT" value="'+esc(to)+'"></div></div>'
+    + (sub === 'mk' ? mkControls(all) : '') + '</div>';
   V.innerHTML = bar + '<div id="rOut" class="center muted">جارٍ التحميل…</div>';
-  $('rF').onchange = $('rT').onchange = function(){ go('#reports/'+sub+'?from='+$('rF').value+'&to='+$('rT').value); };
+  $('rF').onchange = $('rT').onchange = function(){ go(url(sub, $('rF').value, $('rT').value, all)); };
+  if($('mkAll')) $('mkAll').onchange = function(){ go(url(sub, from, to, this.checked)); };
+  function show(html){ $('rOut').className = ''; $('rOut').innerHTML = html; sealDraw(); bindMkSigners(); }
   var title = '<h2 class="printonly">'+(sub==='fin'?'التقرير المالي':'تقرير المركبات')+' — من '+esc(from)+' إلى '+esc(to)+'</h2>';
-  if(sub === 'fin') rpc('imp_report_finance', {p_from:from, p_to:to}).then(function(r){ $('rOut').className=''; $('rOut').innerHTML = title + finReport(r); }).catch(function(e){ fail($('rOut'), e); });
-  else rpc('imp_report_vehicles', {p_from:from, p_to:to}).then(function(r){ $('rOut').className=''; $('rOut').innerHTML = title + vehReport(r); }).catch(function(e){ fail($('rOut'), e); });
+  var q = sub === 'fin' ? rpc('imp_report_finance', {p_from:from, p_to:to}).then(function(r){ return title + finReport(r) + sealBox(); })
+        : sub === 'mk' ? Promise.all([rpc('imp_report_mukafaha', {p_from:from, p_to:to, p_all:all}), brandImgs()]).then(function(x){ return mkReport(x[0], from, to); })
+        : rpc('imp_report_vehicles', {p_from:from, p_to:to}).then(function(r){ return title + vehReport(r) + sealBox(); });
+  q.then(show).catch(function(e){ fail($('rOut'), e); });
+}
+
+/* ===== بيان المكافحة الدوري بكليشة إدارة المضبوطات (من خطابات 14 ديسمبر 2026) ===== */
+var MK_HEAD = {
+  right: ['المملكة العربية السعودية','وزارة الداخلية','المديرية العامة لمكافحة المخدرات','مديرية مكافحة المخدرات بمنطقة مكة المكرمة',
+          'الإدارة العامة لمكافحة المخدرات بمحافظة جدة','إدارة المضبوطات/ شعبة المركبات والأسلحة','(333/2/124/40/1)'],
+  left: ['الرقــــــــــم','التاريــــــــخ','المشفوعات','الموضـــــــوع'],
+  foot: ['العنوان الوطني / جدة 6467','☎ 012/2317700','✉ jeddah@gdnc.gov.sa']
+};
+var MK_SIGN_DEF = {prep:'رقيب أول / سعيد الغامدي', mgrT:'مدير إدارة المضبوطات', mgr:'مقدم / أحمد سعود البوشي'};
+function mkSigners(){ var o = {}; try{ o = JSON.parse(localStorage.getItem('mk_signers')||'{}') || {}; }catch(e){} return Object.assign({}, MK_SIGN_DEF, o); }
+function mkControls(all){
+  var g = mkSigners();
+  function f(k, l){ return '<div class="field grow" style="margin:0"><label>'+l+'</label><input data-mk="'+k+'" value="'+esc(g[k])+'"></div>'; }
+  return '<label class="chk" style="margin-top:10px"><input type="checkbox" id="mkAll"'+(all?' checked':'')+'> كل المركبات (وليس مركبات المكافحة فقط)</label>'
+    + '<details style="margin-top:6px"><summary>أسماء الموقّعين في البيان</summary><div class="row">'
+    + f('prep','معد البيان') + f('mgrT','صفة المعتمد') + f('mgr','المعتمد') + '</div></details>';
+}
+function bindMkSigners(){
+  Array.prototype.forEach.call(document.querySelectorAll('input[data-mk]'), function(inp){
+    inp.oninput = function(){
+      var g = mkSigners(); g[inp.getAttribute('data-mk')] = inp.value;
+      try{ localStorage.setItem('mk_signers', JSON.stringify(g)); }catch(e){}
+      Array.prototype.forEach.call(document.querySelectorAll('[data-mks="'+inp.getAttribute('data-mk')+'"]'), function(x){ x.textContent = inp.value; });
+    };
+  });
+}
+function isoDay(iso){ var a = String(iso).split('-'); return new Date(+a[0], +a[1]-1, +a[2], 12); }
+function hijri(d){
+  try{ var p = {}; new Intl.DateTimeFormat('en-u-ca-islamic-umalqura-nu-latn', {day:'2-digit', month:'2-digit', year:'numeric'})
+      .formatToParts(d).forEach(function(x){ p[x.type] = x.value; });
+    return p.day + '/' + p.month + '/' + String(p.year).replace(/\D/g,'') + 'هـ'; }catch(e){ return fmtDate(d); }
+}
+function mkWhen(from, to){
+  var a = isoDay(from), b = isoDay(to);
+  if(from === to) return 'ليوم : ' + a.toLocaleDateString('ar-SA', {weekday:'long'}) + '   بتاريخ : ' + hijri(a);
+  return 'للفترة من : ' + hijri(a) + '   إلى : ' + hijri(b);
+}
+function mkSite(code){ return code === 'dhahban' ? 'حجز ذهبان' : 'الإيواء الذكي'; }
+function mkReport(r, from, to){
+  var B = SEAL.img || {}, g = mkSigners();
+  var head = '<div class="mkhd"><div class="bs">بسم الله الرحمن الرحيم</div>'
+    + '<div class="r">' + MK_HEAD.right.map(esc).join('<br>') + '</div>'
+    + '<div class="c">' + (B.mk_logo ? '<img src="'+B.mk_logo+'" alt="الشعار">' : '') + '</div>'
+    + '<div class="lf">' + MK_HEAD.left.map(function(x){ return '<div>'+esc(x)+' :........................................</div>'; }).join('') + '</div></div>';
+  var foot = '<div class="mkft">' + MK_HEAD.foot.map(function(x){ return '<span>'+esc(x)+'</span>'; }).join('') + '</div>';
+  var signs = '<div class="mksign"><div>معد البيان :<br><span data-mks="prep">'+esc(g.prep)+'</span></div>'
+    + '<div><span data-mks="mgrT">'+esc(g.mgrT)+'</span><br><span data-mks="mgr">'+esc(g.mgr)+'</span></div></div>';
+  function page(title, rows, act){
+    return '<div class="mkpage">' + head + '<div class="mkbody"><h3>' + esc(title + ' ' + mkWhen(from, to)) + '</h3>'
+      + '<table><tr><th>م</th><th>نوع السيارة</th><th>رقم اللوحة</th><th>رقم القضية</th><th>موقع الحجز</th><th>الإجراء المتخذ</th></tr>'
+      + (rows.length ? rows.map(function(v, i){
+          return '<tr><td>'+(i+1)+'</td><td>'+esc(v.make_model)+'</td><td>'+esc(v.plate || (v.vin ? 'هيكل ' + v.vin : ''))+'</td>'
+            + '<td class="mono">'+esc(v.case_no)+'</td><td>'+mkSite(v.site)+'</td><td>'+act+'</td></tr>'; }).join('')
+        : '<tr><td colspan="6">لا يوجد</td></tr>')
+      + '</table>' + signs + sealBox() + '</div>' + foot + '</div>';
+  }
+  var noCase = r.impounded.concat(r.delivered).filter(function(v){ return !v.case_no; }).length;
+  return (noCase ? '<div class="msg noprint" style="max-width:800px;margin:0 auto 10px">'+noCase+' مركبة بلا رقم قضية في النظام (يُؤخذ من نموذج التسليم أو سجل الإكسل). اكتبه بالقلم أو ارفع نموذج التسليم من ملف المركبة.</div>' : '')
+    + page('بيان بالسيارات المحجوزة', r.impounded, 'حجز') + page('بيان بالسيارات التي سلمت', r.delivered, 'خروج');
 }
 function rStat(n, l, cls, href){ return '<'+(href?'a href="'+href+'"':'div style="cursor:default"')+' class="stat '+(cls||'')+'"><div class="n mono">'+n+'</div><div class="l">'+l+'</div></'+(href?'a':'div')+'>'; }
 function rTable(head, rows){ return '<table class="t"><tr>'+head.map(function(h){ return '<th>'+h+'</th>'; }).join('')+'</tr>'+rows.join('')+'</table>'; }
