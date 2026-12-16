@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<meta name="robots" content="noindex"/>
+<title>باركود أمر الخروج — مؤسسة الصميل</title>
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;900&display=swap" rel="stylesheet"/>
+<style>
+  * { box-sizing:border-box; margin:0; padding:0; }
+  body { font-family:'Cairo',sans-serif; background:#f4f6f9; color:#1e2a3a; }
+  .wrap { max-width:480px; margin:0 auto; padding:0 0 40px; }
+  .hdr { background:#1a3a5c; color:white; padding:20px 24px; text-align:center; }
+  .hdr h1 { font-size:1.15rem; font-weight:900; margin-bottom:4px; }
+  .hdr p { font-size:0.85rem; color:#a8c0d8; }
+  .card { background:white; margin:16px; border-radius:12px; padding:22px 18px; text-align:center; box-shadow:0 2px 12px rgba(26,58,92,0.08); }
+  #qr { display:inline-block; background:#fff; line-height:0; }
+  #qr svg { width:240px; height:240px; display:block; }
+  .lbl { color:#6b7a8c; font-size:0.9rem; margin-top:14px; }
+  .code { font-family:ui-monospace,Menlo,Consolas,monospace; font-size:2.4rem; font-weight:700; letter-spacing:8px; direction:ltr; }
+  .note { color:#6b7a8c; font-size:0.85rem; margin-top:12px; line-height:1.7; }
+  .err { color:#a32d20; font-weight:700; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="hdr"><h1>مؤسسة الصميل</h1><p>أمر خروج مركبة من الإيواء</p></div>
+  <div class="card" id="box">
+    <div id="qr"></div>
+    <div class="lbl">رمز الخروج</div>
+    <div class="code" id="code"></div>
+    <p class="note">اعرض هذا الباركود على حارس الإيواء عند استلام المركبة.<br>الأمر صالح للمدة المذكورة في رسالة الواتساب، ويُستخدم مرة واحدة.</p>
+  </div>
+</div>
+<script>
+// لا تقرأ هذه الصفحة أي بيانات: ترسم الباركود من الرمز الموجود في الرابط فقط
+(function(){
+  var c = (new URLSearchParams(location.search).get('c') || '').replace(/[٠-٩]/g, function(d){ return '٠١٢٣٤٥٦٧٨٩'.indexOf(d); });
+  var box = document.getElementById('box');
+  if(!/^\d{6}$/.test(c)){ box.innerHTML = '<p class="err">الرابط غير مكتمل. اطلب من الاستقبال إعادة إرسال أمر الخروج.</p>'; return; }
+  document.getElementById('code').textContent = c;
+  var gate = location.origin + location.pathname.replace(/[^\/]*$/, '') + 'impound.html#gate/' + c;
+  var s = document.createElement('script');
+  s.src = 'https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js';
+  s.onload = function(){
+    var Z = window.ZXing, h = new Map();
+    h.set(Z.EncodeHintType.MARGIN, 2); h.set(Z.EncodeHintType.ERROR_CORRECTION, Z.QRCodeDecoderErrorCorrectionLevel.M);
+    var m = new Z.QRCodeWriter().encode(gate, Z.BarcodeFormat.QR_CODE, 0, 0, h), n = m.getWidth(), d = '';
+    for(var y = 0; y < n; y++) for(var x = 0; x < n; x++) if(m.get(x, y)) d += 'M'+x+' '+y+'h1v1h-1z';
+    document.getElementById('qr').innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 '+n+' '+n+'" shape-rendering="crispEdges"><rect width="'+n+'" height="'+n+'" fill="#fff"/><path d="'+d+'" fill="#000"/></svg>';
+  };
+  s.onerror = function(){ document.getElementById('qr').innerHTML = '<p class="note">تعذّر رسم الباركود. أعطِ الحارس الرمز أعلاه.</p>'; };
+  document.head.appendChild(s);
+})();
+</script>
+</body>
+</html>
