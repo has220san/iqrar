@@ -499,6 +499,7 @@ function route(){
   if(window._leave){ try{ window._leave(); }catch(e){} window._leave = null; }
   tabs();
   if(can('accountant')) vPendingBadge();
+  if(can('guard','dhahban')) prepWatch();
   var h = location.hash || '#dash', p = h.split('/');
   var V = $('view'); window.scrollTo(0,0);
   var r = {'#dash':viewDash,'#new':viewIntake,'#incoming':viewIncoming,'#review':viewReview,'#list':viewList,
@@ -851,7 +852,7 @@ function renderVehicle(V, v){
 }
 function kv(k, val, mono){ return (val === null || val === undefined || val === '') ? '' : '<dt>'+esc(k)+'</dt><dd'+(mono?' class="mono"':'')+'>'+esc(val)+'</dd>'; }
 function auditLabel(a){ return {intake:'تسجيل دخول',review:'مراجعة وحفظ',edit:'تعديل',belongings:'صور مقتنيات',transfer_send:'إرسال للنقل',transfer_receive:'استلام بعد النقل',
-  release_request:'إرسال المبلغ للصندوق',release_cancel:'إلغاء طلب أمر الخروج',payment:'سداد في الصندوق',exit_order:'أمر خروج',gate_exit:'خروج من البوابة',
+  release_request:'إرسال المبلغ للصندوق',release_cancel:'إلغاء طلب أمر الخروج',payment:'سداد في الصندوق',exit_order:'أمر خروج',gate_exit:'خروج من البوابة',exit_prep:'تجهيز الحارس للمركبة',
   handover_upload:'رفع نموذج تسليم المركبة',handover_override:'اعتماد المدير لنموذج التسليم',
   voucher_payment:'أمر صرف',voucher_receipt:'سند قبض',voucher_pay:'تنفيذ الصرف',voucher_cancel:'إلغاء سند',voucher_notes:'تعديل الملاحظات',voucher_staff_sign:'توقيع الموظف',voucher_party_sign:'توقيع الطرف الآخر'}[a] || a; }
 function auditText(a){
@@ -1169,6 +1170,7 @@ function releaseBlock(r, current){
       if(can('reception')) h += '<button class="btn ok big" id="rExit" data-id="'+r.id+'">إصدار أمر الخروج</button>';
       h += ' <a class="btn ghost" href="#print/'+r.vehicle_id+'/'+r.id+'/inv">الفاتورة</a>';
     } else if(r.state === 'exit_issued'){
+      h += '<div class="msg '+(r.prep_state==='ready'?'ok':r.prep_state==='problem'?'err':'warn')+'" style="margin-top:8px">'+esc(prepText(r))+'</div>';
       h += '<div class="row" style="margin-top:8px"><a class="btn" href="#print/'+r.vehicle_id+'/'+r.id+'/exit">أمر الخروج</a><a class="btn ghost" href="#print/'+r.vehicle_id+'/'+r.id+'/inv">الفاتورة</a></div>';
     }
   }
@@ -1338,9 +1340,11 @@ function viewPrint(V, p){
     var wa = 'https://wa.me/'+waPhone(r.customer_phone)+'?text='+encodeURIComponent(msg);
     V.innerHTML = '<div class="row noprint" style="margin-bottom:10px"><a class="btn ghost" href="#v/'+v.id+'">→ ملف المركبة</a><span class="grow"></span>'
       + (!isExit && can('accountant') ? '<a class="btn ghost" href="#invEdit/'+v.id+'/'+r.id+'">✎ تعديل الفاتورة</a>' : '')
-      + sealToggle() + '<a class="btn ok" target="_blank" rel="noopener" href="'+esc(wa)+'">إرسال واتساب</a><button class="btn" onclick="window.print()">طباعة</button></div>'
+      + sealToggle() + (isExit ? '<a class="btn ghost" target="_blank" rel="noopener" href="'+esc(guardsWa(r))+'">إشعار الحراس واتساب</a>' : '')
+      + '<a class="btn ok" target="_blank" rel="noopener" href="'+esc(wa)+'">إرسال واتساب</a><button class="btn" onclick="window.print()">طباعة</button></div>'
       + (!isExit && r.edited_at ? '<p class="muted noprint" style="margin-bottom:8px">عُدّلت هذه الفاتورة: '+esc(r.edited_name||'')+' — '+fmtDT(r.edited_at)+'</p>' : '')
       + '<div class="card">' + doc + '</div>'
+      + (isExit ? '<p class="muted noprint">'+esc(prepText(r))+' — يصل الأمر لحراس الموقع تلقائياً في تبويب «خروج مركبة».</p>' : '')
       + (isExit && !r.customer_phone ? '<p class="muted noprint">العميل بلا جوال: اكتب له رمز الخروج على ورقة، والحارس يكتبه في شاشة «خروج مركبة».</p>' : '');
     if(isExit) qrSvg(gateUrl(r.exit_code)).then(function(svg){ if($('exitQr')) $('exitQr').innerHTML = svg; })
       .catch(function(){ if($('exitQr')) $('exitQr').outerHTML = '<div class="muted noprint">تعذّر رسم الباركود، الرمز يكفي.</div>'; });
@@ -1569,13 +1573,88 @@ function exitCodeFrom(raw){
   return m ? m[1] : '';
 }
 
+/* ---- تجهيز المركبة عند أمر الخروج: يصل لكل حراس موقعها ---- */
+function prepText(r){
+  if(r.prep_state === 'ready') return '✓ جاهزة في الموقع — ' + (r.prep_name||'') + ' ' + fmtDT(r.prep_at) + (r.prep_note ? ' — ' + r.prep_note : '');
+  if(r.prep_state === 'problem') return '✗ مشكلة من الحارس ' + (r.prep_name||'') + ': ' + (r.prep_note||'') + ' — ' + fmtDT(r.prep_at);
+  return '⏳ بانتظار تجهيز الحارس للمركبة في الموقع';
+}
+function prepKv(r){ return r.exit_code && !r.exit_used_at ? kv('التجهيز', prepText(r)) : ''; }
+function guardsWa(r){
+  var v = r.vehicle, mm = [v.make_model, v.color].filter(Boolean).join(' ');
+  var msg = 'أمر خروج — جهّزوا المركبة\n' + vehName(v) + (mm ? ' — ' + mm : '')
+    + (v.impound_no ? '\nرقم الإيواء: ' + v.impound_no : '') + '\nالموقع: ' + (v.site_name||'') + (v.bay ? ' — المربع ' + v.bay : '')
+    + (v.vin ? '\nالهيكل: ' + v.vin : '')
+    + '\nتحققوا من مكانها وجهّزوها، ثم أكّدوا في تبويب «خروج مركبة»:\n' + location.origin + location.pathname + '#gate';
+  return 'https://wa.me/?text=' + encodeURIComponent(msg);
+}
+var PREP = {seen:null, n:0, h:null};
+function prepBadge(){ var b = $('tab_gate'); if(b) b.innerHTML = 'خروج مركبة' + (PREP.n ? '<span class="badge mono">'+PREP.n+'</span>' : ''); }
+// تنبيه الحارس بأمر خروج جديد: رسالة، اهتزاز، صوت، وإشعار الجوال إن سمح به
+function prepAlert(list){
+  var ids = list.map(function(r){ return r.id; });
+  if(PREP.seen === null){ try{ PREP.seen = JSON.parse(localStorage.getItem('imp_prep_seen')||'[]'); }catch(e){ PREP.seen = []; } }
+  var fresh = list.filter(function(r){ return !r.prep_state && PREP.seen.indexOf(r.id) < 0; });
+  PREP.seen = ids; try{ localStorage.setItem('imp_prep_seen', JSON.stringify(ids)); }catch(e){}
+  if(!fresh.length || !(ME.role === 'guard' || ME.role === 'dhahban')) return;
+  var t = 'أمر خروج جديد: ' + fresh.map(function(r){ return vehName(r.vehicle) + ' (' + (r.vehicle.site_name||'') + ')'; }).join('، ');
+  toast('🔔 ' + t + ' — جهّزها في الموقع', 8000);
+  try{ if(navigator.vibrate) navigator.vibrate([300,150,300]); }catch(e){}
+  try{ var A = window.AudioContext || window.webkitAudioContext, c = new A(), o = c.createOscillator(); o.frequency.value = 880; o.connect(c.destination); o.start(); o.stop(c.currentTime + 0.4); }catch(e){}
+  try{ if(window.Notification && Notification.permission === 'granted') new Notification('أمر خروج — جهّز المركبة', {body:t, tag:'imp-prep'}); }catch(e){}
+}
+function prepFetch(){
+  return rpc('imp_exit_prep_list').then(function(list){
+    PREP.n = list.filter(function(r){ return !r.prep_state; }).length; prepBadge(); prepAlert(list); return list;
+  });
+}
+function prepWatch(){
+  prepBadge();
+  if(PREP.h) return;
+  prepFetch().catch(function(){});
+  PREP.h = setInterval(function(){ if(!document.hidden && ME) prepFetch().catch(function(){}); }, 30000);
+}
+function prepList(){
+  if(!$('prepList')) return;
+  return prepFetch().then(function(list){
+    if(!$('prepList')) return;
+    if(!list.length){ $('prepList').innerHTML = '<div class="muted">لا توجد أوامر خروج بانتظار التجهيز ✓</div>'; return; }
+    $('prepList').innerHTML = '<ul class="list">' + list.map(function(r){
+      var v = r.vehicle;
+      return '<li style="cursor:default;flex-wrap:wrap"><div class="grow"><div class="t"><span class="mono">'+esc(vehName(v))+'</span> · '+esc([v.make_model, v.color].filter(Boolean).join(' ')||'—')+'</div>'
+        + '<div class="s">'+esc(v.site_name||'')+(v.bay?' — المربع '+esc(v.bay):'')+(v.impound_no?' — إيواء <span class="mono">'+esc(v.impound_no)+'</span>':'')
+        + (v.vin?' — هيكل <span class="mono">'+esc(v.vin)+'</span>':'')+' — صدر '+fmtDT(r.exit_issued_at)+'</div>'
+        + '<div class="s" style="margin-top:4px">'+esc(prepText(r))+'</div></div>'
+        + (can('guard','dhahban') ? '<div class="row"><button class="btn ok" data-prep="'+r.id+'" data-st="ready">✓ جاهزة في الموقع</button><button class="btn ghost" data-prep="'+r.id+'" data-st="problem">مشكلة</button></div>' : '')
+        + '</li>';
+    }).join('') + '</ul>';
+    Array.prototype.forEach.call($('prepList').querySelectorAll('[data-prep]'), function(b){
+      b.onclick = function(){
+        var st = b.getAttribute('data-st');
+        var note = window.prompt(st === 'ready' ? 'تحققت من المركبة وجهّزتها. مكانها أو ملاحظة (اختياري):' : 'ما المشكلة؟ (مثلاً: المركبة ليست في مكانها)');
+        if(note === null || (st === 'problem' && !note.trim())) return;
+        b.disabled = true;
+        rpc('imp_exit_prep', {p_release:+b.getAttribute('data-prep'), p_state:st, p_note:note})
+          .then(function(){ toast(st === 'ready' ? '✓ سُجّلت جاهزة' : 'سُجّلت المشكلة'); prepList(); })
+          .catch(function(e){ b.disabled = false; toast(e.message, 4000); });
+      };
+    });
+  }).catch(function(e){ if($('prepList')) $('prepList').innerHTML = '<div class="msg err">'+esc(e.message)+'</div>'; });
+}
+
 /* ---- شاشة «خروج مركبة» (الحارس) ---- */
 function viewGate(V, p){
   var code = exitCodeFrom(p[0] ? '#gate/' + p[0] : '');
   V.innerHTML = '<div class="card"><h2>خروج مركبة</h2><p class="muted" style="margin-bottom:8px">امسح باركود أمر الخروج من جوال العميل أو الورقة المطبوعة، أو اكتب رمز الخروج (6 أرقام).</p>'
     + '<button class="btn amber big" id="gScan">📷 امسح الباركود</button>'
     + '<div class="row" style="margin-top:10px"><input class="grow mono" id="gCode" inputmode="numeric" maxlength="6" placeholder="رمز الخروج" style="border:1px solid var(--line);border-radius:9px;padding:10px 12px;font-size:20px;letter-spacing:4px" value="'+esc(code)+'">'
-    + '<button class="btn" id="gGo">تحقق</button></div><div id="gMsg"></div></div><div id="gRes"></div>';
+    + '<button class="btn" id="gGo">تحقق</button></div><div id="gMsg"></div></div><div id="gRes"></div>'
+    + '<div class="card" id="prepCard"><h2>أوامر خروج بانتظار التجهيز</h2><div id="prepList"><div class="center muted">جارٍ التحميل…</div></div>'
+    + (('Notification' in window) && Notification.permission === 'default' ? '<button class="btn ghost" id="prepNotif" style="margin-top:8px">🔔 تفعيل تنبيهات الجوال</button>' : '')
+    + '<p class="muted center" style="padding:4px">تتحدث القائمة تلقائياً</p></div>';
+  prepList();
+  autoRefresh(prepList);
+  if($('prepNotif')) $('prepNotif').onclick = function(){ Notification.requestPermission().then(function(){ $('prepNotif').remove(); }); };
   function check(c){
     $('gMsg').innerHTML = ''; $('gRes').innerHTML = '<div class="center muted">جارٍ التحقق…</div>';
     return rpc('imp_exit_check', {p_code:c}).then(show).catch(function(e){ $('gRes').innerHTML = '<div class="gate bad">✗ '+esc(e.message)+'</div>'; });
@@ -1590,7 +1669,7 @@ function viewGate(V, p){
       + kv('رقم الهيكل', v.vin, true) + kv('رقم الإيواء', v.impound_no, true) + kv('الموقع', v.site_name)
       + kv('العميل', [r.customer_name, r.customer_phone].filter(Boolean).join(' — '))
       + kv('الفاتورة', r.invoice_label, true) + kv('صالح حتى', fmtDT(r.exit_expires_at))
-      + (used ? kv('خرجت', (r.used_name||'') + ' — ' + fmtDT(r.exit_used_at)) : '') + '</dl>';
+      + (used ? kv('خرجت', (r.used_name||'') + ' — ' + fmtDT(r.exit_used_at)) : '') + prepKv(r) + '</dl>';
     if(r.gate_ok && can('guard','dhahban')) h += '<p class="muted" style="margin:8px 0">طابق اللوحة ورقم الهيكل مع المركبة قبل التأكيد.</p><button class="btn ok big" id="gOut">✓ تأكيد خروج المركبة</button>';
     h += ' <a class="btn ghost" href="#v/'+v.id+'">ملف المركبة</a></div>';
     $('gRes').innerHTML = h;
@@ -1858,15 +1937,15 @@ function parseZatca(raw){
 
 /* ===== استعلام السائق عن المركبات: الموجودة والتي خرجت، بدون صور ===== */
 function viewDriverLookup(V){
-  V.innerHTML = '<div class="card"><h2>استعلام مركبة</h2><p class="muted" style="margin-bottom:10px">اكتب جزءاً من اللوحة أو رقم الإيواء. بدون بحث تظهر آخر المركبات التي خرجت.</p>'
+  V.innerHTML = '<div class="card"><h2>استعلام مركبة</h2><p class="muted" style="margin-bottom:10px">تظهر هنا المركبات التي دخلت باسمك فقط. اكتب جزءاً من اللوحة أو رقم الإيواء، أو اترك البحث فارغاً لآخر مركباتك.</p>'
     + '<div class="row"><input id="dqQ" class="grow" style="border:1px solid var(--line);border-radius:9px;padding:10px" placeholder="مثل: ر و ا 4071 أو 4071" value="'+esc(hashArgs().q||'')+'"><button class="btn" id="dqGo">بحث</button></div>'
     + '<div id="dqR" style="margin-top:12px"><div class="center muted">جارٍ التحميل…</div></div></div>';
   function run(){
     var q = $('dqQ').value.trim();
     $('dqR').innerHTML = '<div class="center muted">جارٍ البحث…</div>';
     rpc('imp_driver_vehicle_lookup', {p_q:q}).then(function(rows){
-      if(!rows.length){ $('dqR').innerHTML = '<div class="muted">لا توجد مركبة بهذا الرقم</div>'; return; }
-      $('dqR').innerHTML = (q ? '' : '<h3 style="margin:0 0 8px">آخر المركبات التي خرجت</h3>') + '<ul class="list">' + rows.map(function(v){
+      if(!rows.length){ $('dqR').innerHTML = '<div class="muted">'+(q ? 'لا توجد مركبة بهذا الرقم دخلت باسمك' : 'لا توجد مركبات مسجلة باسمك')+'</div>'; return; }
+      $('dqR').innerHTML = (q ? '' : '<h3 style="margin:0 0 8px">آخر مركباتك</h3>') + '<ul class="list">' + rows.map(function(v){
         var out = +v.status === 7;
         return '<li style="cursor:default;flex-wrap:wrap"><div class="grow"><div class="t"><span class="mono">'+esc(v.plate||'—')+'</span> · '+esc([v.make_model,v.color].filter(Boolean).join(' ')||'—')
           + ' <span class="tag '+(out?'s7':'s2')+'">'+esc(out ? 'خرجت' : 'موجودة في الحجز')+'</span></div>'
