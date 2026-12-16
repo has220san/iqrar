@@ -857,7 +857,7 @@ function renderVehicle(V, v){
 }
 function kv(k, val, mono){ return (val === null || val === undefined || val === '') ? '' : '<dt>'+esc(k)+'</dt><dd'+(mono?' class="mono"':'')+'>'+esc(val)+'</dd>'; }
 function auditLabel(a){ return {intake:'تسجيل دخول',review:'مراجعة وحفظ',edit:'تعديل',belongings:'صور مقتنيات',transfer_send:'إرسال للنقل',transfer_receive:'استلام بعد النقل',
-  release_request:'إرسال المبلغ للصندوق',release_cancel:'إلغاء طلب أمر الخروج',payment:'سداد في الصندوق',exit_order:'أمر خروج',gate_exit:'خروج من البوابة',exit_prep:'تجهيز الحارس للمركبة',exit_void:'إلغاء أمر الخروج',release_void:'إلغاء الطلب والفاتورة',
+  release_request:'إرسال المبلغ للصندوق',release_cancel:'إلغاء طلب أمر الخروج',payment:'سداد في الصندوق',exit_order:'أمر خروج',gate_exit:'خروج من البوابة',exit_prep:'تجهيز الحارس للمركبة',exit_void:'إلغاء أمر الخروج',exit_direct_invoice:'أمر خروج مباشر من فاتورة',exit_no_invoice:'أمر خروج بدون فاتورة',release_void:'إلغاء الطلب والفاتورة',
   handover_upload:'رفع نموذج تسليم المركبة',handover_override:'اعتماد المدير لنموذج التسليم',
   voucher_payment:'أمر صرف',voucher_receipt:'سند قبض',voucher_pay:'تنفيذ الصرف',voucher_cancel:'إلغاء سند',voucher_notes:'تعديل الملاحظات',voucher_staff_sign:'توقيع الموظف',voucher_party_sign:'توقيع الطرف الآخر'}[a] || a; }
 function auditText(a){
@@ -1048,10 +1048,13 @@ function releaseCard(v){
         h += handoverStep(v, free, okForm);
         if(okForm) h += requestForm(v);
       }
-      else if(!cur) h += '<div class="muted">'+(v.status===3?'المركبة في النقل، يُطلب أمر الخروج بعد استلامها.':'لا يوجد طلب أمر خروج.')+'</div>';
+      var direct = !cur && can('accountant') && [1,2].indexOf(v.status) >= 0;
+      if(direct) h += directExitForm(v);
+      else if(!cur && !(can('reception') && [1,2].indexOf(v.status) >= 0)) h += '<div class="muted">'+(v.status===3?'المركبة في النقل، يُطلب أمر الخروج بعد استلامها.':'لا يوجد طلب أمر خروج.')+'</div>';
       if(old.length) h += '<details style="margin-top:10px"><summary>طلبات سابقة ('+old.length+')</summary>'+old.map(function(r){ return releaseBlock(r, false); }).join('')+'</details>';
       box.innerHTML = h;
       bindRelease(v, cur, load);
+      if(direct) bindDirectExit(v, load);
       bindHandover(v, load);
     });
   }
@@ -1060,6 +1063,66 @@ function releaseCard(v){
     var el = box.querySelector('[data-state]');
     if(document.body.contains(box) && el && el.getAttribute('data-state') === 'awaiting_payment') load().catch(function(){});
   });
+}
+/* ---- أمر خروج مباشر (المحاسب والمدير): من فاتورة نظام الفواتير، أو بدون فاتورة بسبب ---- */
+function directExitForm(v){
+  return '<div class="relbox" style="margin-top:8px"><h3 style="margin:0 0 6px">أمر خروج مباشر</h3>'
+    + '<p class="muted" style="margin-bottom:8px">ابحث عن فاتورة المركبة في نظام الفواتير، ثم اختر الفاتورة لإصدار أمر الخروج.</p>'
+    + '<div class="row"><input id="dxQ" class="grow mono" style="border:1px solid var(--line);border-radius:9px;padding:10px" placeholder="رقم الفاتورة أو اللوحة" value="'+esc(v.plate||'')+'"><button class="btn" id="dxGo">بحث في الفواتير</button></div>'
+    + '<div id="dxR" style="margin-top:8px"></div>'
+    + '<details style="margin-top:10px"><summary>أمر خروج بدون فاتورة</summary>'
+    + '<div class="field" style="margin-top:8px"><label>السبب (إلزامي)</label><input id="dxWhy" placeholder="مثلاً: بخطاب من الجهة، إعفاء من الإدارة"></div>'
+    + '<div class="row"><div class="field grow"><label>اسم المستلم</label><input id="dxName"></div><div class="field grow"><label>جواله</label><input id="dxPhone" class="mono" inputmode="tel" placeholder="05xxxxxxxx"></div></div>'
+    + '<button class="btn danger" id="dxNo">إصدار أمر خروج بدون فاتورة</button></details></div>';
+}
+function nqLookup(q){
+  return fetch(NQ_URL, {method:'POST', body: JSON.stringify({action:'impound_invoice_lookup', token:token, q:q})})
+    .catch(function(){ var x=new Error('تعذّر الوصول لنظام الفواتير. تحقق من الشبكة'); x.net=true; throw x; })
+    .then(function(res){ return res.text(); })
+    .then(function(t){
+      var j=null; try{ j=JSON.parse(t); }catch(e){}
+      if(!j) throw new Error('نظام الفواتير لم يُحدَّث للبحث عن الفواتير بعد. راجع المدير');
+      if(!j.ok){ if(/SESSION_EXPIRED|انتهت الجلسة/.test(j.error||'')) showLogin(); throw new Error(friendly(j.error||'تعذّر البحث')); }
+      return j.rows || [];
+    });
+}
+function bindDirectExit(v, reload){
+  var rows = [];
+  function issue(mode, data, btn){
+    btn.disabled = true;
+    rpc('imp_exit_direct', {p_vehicle:v.id, p_mode:mode, p_data:data})
+      .then(function(r){ toast('✓ صدر أمر الخروج'); go('#print/'+v.id+'/'+r.id+'/exit'); })
+      .catch(function(e){ btn.disabled = false; toast(e.message, 5000); });
+  }
+  function search(){
+    var q = $('dxQ').value.trim(); if(!q) return;
+    $('dxR').innerHTML = '<div class="muted">جارٍ البحث في نظام الفواتير…</div>';
+    nqLookup(q).then(function(r){
+      rows = r;
+      if(!rows.length){ $('dxR').innerHTML = '<div class="muted">لا توجد فاتورة بهذا الرقم أو اللوحة في نظام الفواتير</div>'; return; }
+      $('dxR').innerHTML = '<ul class="list">' + rows.map(function(x, i){
+        return '<li style="cursor:default;flex-wrap:wrap"><div class="grow"><div class="t"><span class="mono">'+esc(x.number)+'</span> · '+esc(x.plate||'—')+' '+(x.cancelled?'<span class="tag s7">ملغاة</span>':'')+'</div>'
+          + '<div class="s">'+esc(fmtDT(x.date))+' — '+esc(x.customer||'')+(x.phone?' <span class="mono">'+esc(x.phone)+'</span>':'')+' — '+esc(x.pay||'')+(x.desc?' — '+esc(x.desc):'')+'</div></div>'
+          + '<span class="amt mono">'+money(x.total)+'</span>'
+          + (x.cancelled ? '' : '<button class="btn ok" data-dx="'+i+'">إصدار أمر الخروج</button>') + '</li>';
+      }).join('') + '</ul>';
+      Array.prototype.forEach.call($('dxR').querySelectorAll('[data-dx]'), function(b){
+        b.onclick = function(){
+          var x = rows[+b.getAttribute('data-dx')];
+          if(!window.confirm('إصدار أمر خروج '+vehName(v)+' بالفاتورة '+x.number+'\nالمبلغ المستلم: '+money(x.total)+' ر.س — '+(x.pay||'')+'\nلوحة الفاتورة: '+(x.plate||'—')+'\nمتأكد؟')) return;
+          issue('invoice', {nq_no:x.number, amount:x.total, customer_name:x.customer, customer_phone:x.phone, pay:x.pay, invoice_at:x.date}, b);
+        };
+      });
+    }).catch(function(e){ $('dxR').innerHTML = '<div class="msg err">'+esc(e.message)+'</div>'; });
+  }
+  $('dxGo').onclick = search;
+  $('dxQ').onkeydown = function(e){ if(e.key === 'Enter') search(); };
+  $('dxNo').onclick = function(){
+    var why = $('dxWhy').value.trim();
+    if(!why){ toast('اكتب سبب أمر الخروج بدون فاتورة', 4000); return; }
+    if(!window.confirm('إصدار أمر خروج '+vehName(v)+' بدون فاتورة؟\nالسبب: '+why)) return;
+    issue('no_invoice', {reason:why, customer_name:$('dxName').value, customer_phone:$('dxPhone').value}, this);
+  };
 }
 /* ---- نموذج «تسليم مركبة» من الجهة: يُرفع ويُطابق قبل التسعير ---- */
 var HO_RESULT = {match:'اللوحة مطابقة', reversed:'اللوحة مطابقة (ترتيب الحروف معكوس)', mismatch:'اللوحة غير مطابقة',
@@ -1157,7 +1220,9 @@ function releaseBlock(r, current){
   var h = '<div class="relbox" '+(current?'data-state="'+r.state+'"':'')+'>'
     + '<div class="row"><div class="grow"><span class="amt mono">'+money(r.amount)+'</span> <span class="muted">ر.س</span></div>'+relTag(r.state)+'</div>'
     + '<dl class="kv" style="margin-top:6px">'
-    + kv('الاستقبال', r.requested_name + ' — ' + fmtDT(r.requested_at))
+    + (r.release_kind === 'nq_direct' ? kv('أمر خروج مباشر', 'من فاتورة نظام الفواتير — ' + (r.requested_name||'') + ' — ' + fmtDT(r.requested_at))
+       : r.release_kind === 'no_invoice' ? kv('أمر خروج بدون فاتورة', (r.requested_name||'') + ' — ' + fmtDT(r.requested_at)) + kv('السبب', r.direct_reason)
+       : kv('الاستقبال', r.requested_name + ' — ' + fmtDT(r.requested_at)))
     + kv('العميل', [r.customer_name, r.customer_phone].filter(Boolean).join(' — '))
     + kv('ملاحظة', r.note)
     + (r.invoice_no ? kv('الفاتورة', r.invoice_label, true) + kv('القبض', (r.paid_name||'') + ' — ' + (PAY[r.pay_method]||'') + ' — ' + fmtDT(r.paid_at)) + kv('ملاحظة الصندوق', r.pay_note)
@@ -1177,7 +1242,7 @@ function releaseBlock(r, current){
       h += ' <a class="btn ghost" href="#print/'+r.vehicle_id+'/'+r.id+'/inv">الفاتورة</a>';
     } else if(r.state === 'exit_issued'){
       h += '<div class="msg '+(r.prep_state==='ready'?'ok':r.prep_state==='problem'?'err':'warn')+'" style="margin-top:8px">'+esc(prepText(r))+'</div>';
-      h += '<div class="row" style="margin-top:8px"><a class="btn" href="#print/'+r.vehicle_id+'/'+r.id+'/exit">أمر الخروج</a><a class="btn ghost" href="#print/'+r.vehicle_id+'/'+r.id+'/inv">الفاتورة</a></div>';
+      h += '<div class="row" style="margin-top:8px"><a class="btn" href="#print/'+r.vehicle_id+'/'+r.id+'/exit">أمر الخروج</a>'+(r.invoice_no ? '<a class="btn ghost" href="#print/'+r.vehicle_id+'/'+r.id+'/inv">الفاتورة</a>' : '')+'</div>';
     }
     if((r.state === 'paid' || r.state === 'exit_issued') && can('accountant')){
       h += '<div class="row" style="margin-top:8px">'
@@ -1343,7 +1408,7 @@ function viewPrint(V, p){
   V.innerHTML = '<div class="center muted">جارٍ التحميل…</div>';
   rpc('imp_release_get', {p_vehicle:vid}).then(function(list){
     var r = list.filter(function(x){ return x.id === rid; })[0];
-    if(!r || !r.invoice_no || (kind==='exit' && !r.exit_code)) throw new Error('المستند غير متوفر');
+    if(!r || (kind==='exit' ? !r.exit_code : !r.invoice_no)) throw new Error('المستند غير متوفر');
     var v = r.vehicle, isExit = kind === 'exit';
     var doc = '<div class="doc"><div class="row"><div class="grow"><h2 style="margin:0">'+esc(ORG.name)+'</h2><div class="muted">سجل تجاري <span class="mono">'+ORG.cr+'</span></div></div>'
       + '<div style="text-align:left"><b>'+(isExit?'أمر خروج مركبة':'فاتورة إيواء')+'</b><div class="mono">'+esc(r.invoice_label)+'</div></div></div><hr>'
@@ -1352,7 +1417,8 @@ function viewPrint(V, p){
       + '<dl class="kv">' + kv('المركبة', vehName(v)) + kv('النوع واللون', [v.make_model, v.color].filter(Boolean).join(' — '))
       + kv('رقم الهيكل', v.vin, true) + kv('رقم الإيواء', v.impound_no, true) + kv('الموقع', v.site_name)
       + kv('تاريخ الدخول', fmtDate(v.entry_at)) + kv('العميل', r.customer_name) + kv('الجوال', r.customer_phone, true) + '</dl><hr>'
-      + (isExit ? '<dl class="kv">' + kv('الفاتورة', r.invoice_label, true) + kv('السداد', 'مسددة — ' + fmtDT(r.paid_at)) + kv('أصدره', (r.exit_name||'') + ' — ' + fmtDT(r.exit_issued_at)) + '</dl>'
+      + (isExit ? '<dl class="kv">' + (r.release_kind === 'no_invoice' ? kv('السداد', 'بدون فاتورة — ' + (r.direct_reason||''))
+               : kv('الفاتورة', r.invoice_label, true) + kv('السداد', 'مسددة' + (r.amount > 0 ? ' — ' + money(r.amount) + ' ر.س' : '') + ' — ' + fmtDT(r.nq_invoice_at || r.paid_at))) + kv('أصدره', (r.exit_name||'') + ' — ' + fmtDT(r.exit_issued_at)) + '</dl>'
                : '<table class="t"><tr><th>البند</th><th>المبلغ (ر.س)</th></tr>'
                  + invItems(r).map(function(x){ return '<tr><td>'+esc(x.desc)+'</td><td class="mono">'+money(x.amount)+'</td></tr>'; }).join('')
                  + '<tr><th>الإجمالي</th><th class="mono">'+money(r.amount)+'</th></tr></table>'
@@ -1360,7 +1426,7 @@ function viewPrint(V, p){
                  + '<p class="muted" style="margin-top:6px">المؤسسة غير مسجلة في ضريبة القيمة المضافة.</p>')
       + sealBox() + '</div>';
     var msg = isExit
-      ? ORG.name+'\nأمر خروج مركبة '+vehName(v)+'\nرمز الخروج: '+r.exit_code+'\nالموقع: '+v.site_name+'\nصالح حتى: '+fmtDT(r.exit_expires_at)+'\nالفاتورة: '+r.invoice_label
+      ? ORG.name+'\nأمر خروج مركبة '+vehName(v)+'\nرمز الخروج: '+r.exit_code+'\nالموقع: '+v.site_name+'\nصالح حتى: '+fmtDT(r.exit_expires_at)+(r.invoice_label ? '\nالفاتورة: '+r.invoice_label : '')
         +'\nباركود الخروج (اعرضه على الحارس): '+exitQrPage(r.exit_code)
       : ORG.name+'\nفاتورة إيواء '+r.invoice_label+'\nالمركبة: '+vehName(v)+'\nالمبلغ: '+money(r.amount)+' ر.س — مسددة';
     var wa = 'https://wa.me/'+waPhone(r.customer_phone)+'?text='+encodeURIComponent(msg);
