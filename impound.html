@@ -540,17 +540,21 @@ function viewDash(V){
     var rb = $('tab_review'); if(rb && c.pending_review) rb.innerHTML += '<span class="badge mono">'+c.pending_review+'</span>';
   }).catch(function(e){ fail(V,e); });
 }
+/* رقم آخر بحث: نتيجة بحث أقدم تصل متأخرة لا تُكتب فوق نتيجة البحث الأحدث */
+var SEARCH_SEQ = 0;
 function doSearch(){
   var q = $('q').value.trim(); if(!q) return;
-  $('res').innerHTML = '<div class="muted">جارٍ البحث…</div>';
-  if(can('accountant')) return searchAll(q);
-  rpc('imp_list', {p_status:-1, p_q:q, p_limit:100}).then(function(r){ $('res').innerHTML = vehicleList(r, 'لا توجد نتائج'); })
-    .catch(function(e){ $('res').innerHTML = '<div class="msg err">'+esc(e.message)+'</div>'; });
+  var my = ++SEARCH_SEQ, res = $('res');
+  res.innerHTML = '<div class="muted">جارٍ البحث…</div>';
+  if(can('accountant')) return searchAll(q, my);
+  rpc('imp_list', {p_status:-1, p_q:q, p_limit:100}).then(function(r){ if(my === SEARCH_SEQ && res.isConnected) res.innerHTML = vehicleList(r, 'لا توجد نتائج'); })
+    .catch(function(e){ if(my === SEARCH_SEQ && res.isConnected) res.innerHTML = '<div class="msg err">'+esc(e.message)+'</div>'; });
 }
 
 /* الاستعلام الشامل (المحاسب والمدير): المركبات بما فيها الأرشيف، والسندات، وفواتير الصندوق، والسائقون */
-function searchAll(q){
+function searchAll(q, my){
   rpc('imp_search_all', {p_q:q}).then(function(r){
+    if(my !== SEARCH_SEQ || !$('res')) return;
     var n = r.vehicles.length + r.vouchers.length + r.invoices.length + r.drivers.length;
     if(!n){ $('res').innerHTML = '<div class="muted" style="padding:10px 0">لا توجد نتائج</div>'; return; }
     var h = '';
@@ -565,7 +569,7 @@ function searchAll(q){
         return '<li onclick="go(\''+(d.kind==='internal'?'#acct/'+d.id:'#drivers')+'\')"><div class="grow"><div class="t">'+esc(d.name)+'</div><div class="s">'
           + (d.kind==='internal'?'سائق المؤسسة':'من خارج المؤسسة')+(d.phone?' · <span class="mono">'+esc(d.phone)+'</span>':'')+'</div></div></li>'; }).join('') + '</ul>';
     $('res').innerHTML = h;
-  }).catch(function(e){ $('res').innerHTML = '<div class="msg err">'+esc(e.message)+'</div>'; });
+  }).catch(function(e){ if(my === SEARCH_SEQ && $('res')) $('res').innerHTML = '<div class="msg err">'+esc(e.message)+'</div>'; });
 }
 
 function mapUrl(l){ return 'https://www.google.com/maps?q='+l.lat+','+l.lng; }
@@ -2385,9 +2389,12 @@ function viewVoucherNew(V, p){
     $('vVehRes').innerHTML = '';
     if($('vVehX')) $('vVehX').onclick = function(){ setVeh(null); };
   }
+  var vehSeq = 0;
   function findVeh(q){
+    var my = ++vehSeq;
     $('vVehRes').innerHTML = '<div class="muted">جارٍ البحث…</div>';
     return rpc('imp_list', {p_status:-1, p_q:q, p_limit:10}).then(function(r){
+      if(my !== vehSeq) return r;
       $('vVehRes').innerHTML = r.length ? '<ul class="list">'+r.map(function(v,i){ return '<li data-i="'+i+'"><div class="grow">'+esc(v.plate || v.vin || 'بلا لوحة')+' '+statusTag(v.status)
         + '<div class="s">'+esc([v.make_model,v.color].filter(Boolean).join(' · '))+' — '+esc(v.site_name)+' — ملف <span class="mono">#'+v.id+'</span></div></div><span class="btn ghost">اختيار</span></li>'; }).join('')+'</ul>'
         : '<div class="muted">لا توجد نتائج</div>';
