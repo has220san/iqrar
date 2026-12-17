@@ -2053,7 +2053,9 @@ function viewDriverLookup(V){
         return '<li style="cursor:default;flex-wrap:wrap"><div class="grow"><div class="t"><span class="mono">'+esc(v.plate||'—')+'</span> · '+esc([v.make_model,v.color].filter(Boolean).join(' ')||'—')
           + ' <span class="tag '+(out?'s7':'s2')+'">'+esc(out ? 'خرجت' : 'موجودة في الحجز')+'</span></div>'
           + '<div class="s">'+esc(v.site||'')+(v.impound_no?' · إيواء <span class="mono">'+esc(v.impound_no)+'</span>':'')
-          + (v.entry_at?' · دخلت '+esc(String(v.entry_at).slice(0,10)):'')+(out && v.exit_at?' · خرجت '+esc(String(v.exit_at).slice(0,10)):'')+(!out?' · '+esc(STATUS[v.status]||''):'')+'</div></div>'
+          + (v.entry_at?' · دخلت '+esc(String(v.entry_at).slice(0,10)):'')+(out && v.exit_at?' · خرجت '+esc(String(v.exit_at).slice(0,10)):'')+(!out?' · '+esc(STATUS[v.status]||''):'')+'</div>'
+          + (v.drivers && v.drivers.length > 1 ? '<div class="s"><span class="tag s1">مسجلة لـ'+(v.drivers.length === 2 ? 'سائقين' : v.drivers.length+' سائقين')+'</span> '+esc(v.drivers.join(' + '))+'</div>' : '')
+          + '</div>'
           + (out && v.plate ? '<a class="btn ghost" href="#daNew/trip?plate='+encodeURIComponent(v.plate)+'">+ مشوار بدون أجرة</a>' : '')
           + '</li>'; }).join('') + '</ul>';
     }).catch(function(e){ $('dqR').innerHTML = '<div class="msg err">'+esc(e.message)+'</div>'; });
