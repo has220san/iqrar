@@ -476,11 +476,12 @@ function tabs(){
   if(can('data_entry')) t.push(['#review','المراجعة']);
   if(can('reception','accountant')) t.push(['#release','أمر الخروج']);
   if(can('accountant')) t.push(['#cashier','الصندوق']);
-  t.push(['#list','المركبات'], ['#drivers','السائقون']);
+  t.push(['#list','المركبات']);
+  if(!can('reception')) t.push(['#drivers','السائقون']);  // السائقون والتقارير مخفية عن الاستقبال
   if(can('accountant')) t.push(['#accounts','حسابات السائقين']);
   if(can('accountant','reception','dhahban')) t.push(['#vouchers','السندات']);
   if(can('accountant')) t.push(['#quotes','عروض الأسعار']);
-  if(can('accountant','data_entry','reception')) t.push(['#reports','التقارير']);
+  if(can('accountant','data_entry')) t.push(['#reports','التقارير']);
   if(can()) t.push(['#staff','الموظفون']);
   var cur = (location.hash||homeHash()).split('/')[0].split('?')[0];
   if(cur==='#dash') cur = homeHash();
@@ -567,6 +568,7 @@ function searchAll(q){
   }).catch(function(e){ $('res').innerHTML = '<div class="msg err">'+esc(e.message)+'</div>'; });
 }
 
+function mapUrl(l){ return 'https://www.google.com/maps?q='+l.lat+','+l.lng; }
 function vehicleList(rows, empty){
   if(!rows.length) return '<div class="muted" style="padding:10px 0">'+(empty||'لا توجد مركبات')+'</div>';
   return '<ul class="list">' + rows.map(function(v){
@@ -574,7 +576,9 @@ function vehicleList(rows, empty){
       + ' ' + statusTag(v.status) + (v.has_belongings?'<span class="tag bel">فيها مقتنيات</span>':'') + (v.legacy_review?'<span class="tag legacy">تحتاج تدقيق من الإكسل</span>':'') + '</div>'
       + '<div class="s">'+esc([v.make_model, v.color].filter(Boolean).join(' · ')) + ' — ' + esc(v.site_name)
       + (v.impound_no ? ' — إيواء <span class="mono">'+esc(v.impound_no)+'</span>' : '')
+      + (v.location && v.location.bay ? ' — المربع ' + esc(v.location.bay) : '')
       + ' — دخول ' + fmtDate(v.entry_at) + (v.entry_at && v.status!==7 ? ' ('+days(v.entry_at)+' يوماً)' : '') + '</div></div>'
+      + (v.location && v.location.lat ? '<a class="btn ghost" style="padding:6px 10px" target="_blank" rel="noopener" onclick="event.stopPropagation()" href="'+mapUrl(v.location)+'">📍 الموقع</a>' : '')
       + '<span class="muted mono">#'+v.id+'</span></li>';
   }).join('') + '</ul>';
 }
@@ -802,6 +806,9 @@ function renderVehicle(V, v){
     + '<div class="muted">ملف <span class="mono">#'+v.id+'</span> · '+esc(v.site_name)+' · دخول '+fmtDT(v.entry_at)+(v.status!==7&&v.entry_at?' ('+days(v.entry_at)+' يوماً)':'')+'</div></div>'
     + (last ? '<a class="btn ghost" target="_blank" rel="noopener" href="https://www.google.com/maps?q='+last.lat+','+last.lng+'">📍 مكانها على الخريطة</a>' : '') + '</div></div>';
 
+  if(v.location) h += '<div class="card"><h3>موقع المركبة</h3><dl class="kv">' + kv('الموقع', v.site_name) + kv('المربع', v.location.bay)
+    + (v.location.lat ? kv('الإحداثيات', v.location.lat.toFixed(6)+', '+v.location.lng.toFixed(6), true) + kv('سُجّل', fmtDT(v.location.at)) : kv('الإحداثيات', 'لم تُسجل إحداثيات لهذه المركبة'))
+    + '</dl>' + (v.location.lat ? '<a class="btn" style="margin-top:10px" target="_blank" rel="noopener" href="'+mapUrl(v.location)+'">📍 فتح مكانها على الخريطة</a>' : '') + '</div>';
   h += '<div class="grid2">' + (v.photos_hidden ? '<div class="card"><h3>الصور</h3><div class="muted">الصور غير متاحة لدور الاستقبال.</div></div>'
     : main.length || v.site !== 'archive' ? '<div class="card"><h3>الصور</h3>' + photoGrid(main) + '</div>' : '') + '<div class="card">';
   if(canEdit) h += editForm(v);
@@ -1790,6 +1797,7 @@ function viewGate(V, p){
 
 /* ================= السائقون ================= */
 function viewDrivers(V){
+  if(ME.role === 'reception') return fail(V, new Error('ليست لديك صلاحية على السائقين'));
   V.innerHTML = '<div class="center muted">جارٍ التحميل…</div>';
   loadDrivers(true).then(function(d){
     var canInt = can('accountant','data_entry');
@@ -2583,7 +2591,7 @@ function vehicleVouchers(v){
 
 /* ================= التقارير: مركبات + مالي (المحاسب والمدير) ================= */
 function viewReports(V, p){
-  if(!can('accountant','data_entry','reception')) return fail(V, new Error('ليست لديك صلاحية على التقارير'));
+  if(!can('accountant','data_entry')) return fail(V, new Error('ليست لديك صلاحية على التقارير'));
   var s0 = (p[0]||'').split('?')[0], sub = (s0 === 'fin' || s0 === 'mk') && can('accountant') ? s0 : 'veh';
   var qs = new URLSearchParams((location.hash.split('?')[1])||'');
   var t = todayISO(), from = qs.get('from') || (sub === 'mk' ? t : t.slice(0,8) + '01'), to = qs.get('to') || t, all = qs.get('all') === '1';
