@@ -469,7 +469,8 @@ window.addEventListener('hashchange', route);
 
 function tabs(){
   if(ME.role === 'driver'){ var dc = (location.hash||'').split('/')[0].split('?')[0] === '#dq';
-    $('tabs').innerHTML = '<a href="#acct" class="'+(dc?'':'on')+'">حسابي</a><a href="#dq" class="'+(dc?'on':'')+'">استعلام مركبة</a>'; return; }
+    var mc = /^#my/.test((location.hash||'').split('/')[0].split('?')[0]);
+    $('tabs').innerHTML = '<a href="#acct" class="'+(dc||mc?'':'on')+'">حسابي</a><a href="#dq" class="'+(dc?'on':'')+'">استعلام مركبة</a><a href="#my" class="'+(mc?'on':'')+'" id="tab_my">سنداتي</a>'; myPendingBadge(); return; }
   var t = can('accountant') ? [['#dash','المتابعة']] : [];  // المتابعة للمحاسب والمدير فقط
   if(can('guard','dhahban')) t.push(['#new','إيواء جديد'], ['#incoming','قادمة إليك']);
   if(can('guard','dhahban','accountant')) t.push(['#gate','خروج مركبة']);
@@ -483,13 +484,16 @@ function tabs(){
   if(can('accountant')) t.push(['#quotes','عروض الأسعار']);
   if(can('accountant','data_entry')) t.push(['#reports','التقارير']);
   if(can()) t.push(['#staff','الموظفون']);
+  t.push(['#my','سنداتي']);  // كل موظف: أوامر الصرف التي صدرت له
   var cur = (location.hash||homeHash()).split('/')[0].split('?')[0];
   if(cur==='#dash') cur = homeHash();
   if(cur==='#vnew' || cur==='#vch') cur = '#vouchers';
   if(cur==='#daEdit' || cur==='#acct') cur = '#accounts';
   if(cur==='#quote' || cur==='#qedit') cur = '#quotes';
   if(cur==='#invEdit') cur = '#cashier';
+  if(cur==='#myv') cur = '#my';
   $('tabs').innerHTML = t.map(function(x){ return '<a href="'+x[0]+'" class="'+(x[0]===cur?'on':'')+'" id="tab_'+x[0].slice(1)+'">'+x[1]+'</a>'; }).join('');
+  myPendingBadge();
 }
 
 /* الصفحة الافتراضية: المتابعة للمحاسب والمدير فقط، والباقون يبدؤون من عملهم */
@@ -512,9 +516,9 @@ function route(){
            '#release':viewReleaseQueue,'#cashier':viewCashier,'#print':viewPrint,'#gate':viewGate,
            '#accounts':viewAccounts,'#acct':viewAcct,'#daNew':viewDaNew,'#dq':viewDriverLookup,
            '#vouchers':viewVouchers,'#vnew':viewVoucherNew,'#vch':viewVoucher,'#reports':viewReports,'#daEdit':viewDaEdit,
-           '#invEdit':viewInvoiceEdit,'#quotes':viewQuotes,'#quote':viewQuote,'#qedit':viewQuoteEdit}[p[0].split('?')[0]] || viewDash;
+           '#invEdit':viewInvoiceEdit,'#my':viewMyVouchers,'#myv':viewMyVoucher,'#quotes':viewQuotes,'#quote':viewQuote,'#qedit':viewQuoteEdit}[p[0].split('?')[0]] || viewDash;
   if(r === viewDash && !can('accountant')){ location.replace(homeHash()); return; }
-  if(ME.role === 'driver' && r !== viewAcct && r !== viewDaNew && r !== viewOutbox && r !== viewDriverLookup) r = viewAcct;
+  if(ME.role === 'driver' && r !== viewAcct && r !== viewDaNew && r !== viewOutbox && r !== viewDriverLookup && r !== viewMyVouchers && r !== viewMyVoucher) r = viewAcct;
   r(V, p.slice(1));
 }
 
@@ -883,7 +887,7 @@ function auditText(a){
   if(a.action==='voucher_pay') return VMETHOD[a.changes.method] + (a.changes.reference ? ' · ' + a.changes.reference : '');
   if(a.action==='voucher_cancel') return a.changes.reason;
   if(a.action==='voucher_notes') return (a.changes.notes[0]||'—') + ' ← ' + (a.changes.notes[1]||'—');
-  if(a.action==='voucher_party_sign') return a.changes.on_device ? 'على جهاز المؤسسة' : 'برابط الواتس';
+  if(a.action==='voucher_party_sign') return a.changes.own_account ? 'من حسابه في النظام' : a.changes.on_device ? 'على جهاز المؤسسة' : 'برابط الواتس';
   return '';
 }
 
@@ -2221,6 +2225,68 @@ function editStaff(btn){
   window.scrollTo(0,0);
 }
 
+/* ================= سنداتي: أوامر الصرف التي صدرت للموظف، وتوقيعه عليها من حسابه ================= */
+var MYPEND = {n:0, at:0};
+function myPendingBadge(){
+  function draw(){ var b = $('tab_my'); if(b) b.innerHTML = 'سنداتي' + (MYPEND.n ? '<span class="badge mono">'+MYPEND.n+'</span>' : ''); }
+  draw();
+  if(Date.now() - MYPEND.at < 60000) return;
+  MYPEND.at = Date.now();
+  rpc('imp_my_vouchers_pending').then(function(n){ MYPEND.n = n || 0; draw(); }).catch(function(){});
+}
+function viewMyVouchers(V, p){
+  var f = new URLSearchParams((location.hash.split('?')[1])||'').get('f') || '';
+  V.innerHTML = '<div class="center muted">جارٍ التحميل…</div>';
+  rpc('imp_my_vouchers').then(function(r){
+    var t = r.totals, rows = r.rows.filter(function(v){
+      return f === 'pending' ? v.status !== 'cancelled' && !v.party_signed : f === 'signed' ? v.status !== 'cancelled' && v.party_signed : true; });
+    MYPEND = {n:t.pending, at:Date.now()}; myPendingBadge();
+    V.innerHTML = '<div class="card"><h2 style="margin:0 0 4px">سنداتي</h2><p class="muted" style="margin:0 0 12px">أوامر الصرف التي صدرت لك من أمين الصندوق، وتوقيعك عليها باستلام المبلغ.</p>'
+      + '<div class="stats">'
+      + '<a class="stat'+(f===''?' total':'')+'" href="#my"><div class="n mono">'+vMoney(t.amount)+'</div><div class="l">الإجمالي ('+t.count+' سند)</div></a>'
+      + '<a class="stat'+(f==='signed'?' total':'')+'" href="#my?f=signed"><div class="n mono">'+vMoney(t.signed_amount)+'</div><div class="l">✓ وقّعتها ('+t.signed+')</div></a>'
+      + '<a class="stat'+(t.pending?' warn':'')+(f==='pending'?' total':'')+'" href="#my?f=pending"><div class="n mono">'+vMoney(t.pending_amount)+'</div><div class="l">✍ بانتظار توقيعي ('+t.pending+')</div></a>'
+      + '</div>'
+      + (rows.length ? '<ul class="list">' + rows.map(function(v){
+          var sg = v.status === 'cancelled' ? '' : v.party_signed ? '<span class="tag s2">✓ وقّعتُ</span>' : '<span class="tag s1">✍ بانتظار توقيعي</span>';
+          return '<li onclick="go(\'#myv/'+v.id+'\')" style="'+(v.status==='cancelled'?'opacity:.55':'')+'"><div class="grow"><div class="t"><span class="mono">'+esc(v.no)+'</span> '+esc(VK[v.kind])+' '+vTag(v.status)+' '+sg+'</div>'
+            + '<div class="s">'+fmtDate(v.voucher_date)+' · '+esc(v.purpose)+(v.category?' · '+esc(v.category):'')+' · أصدره '+esc(v.created_name||'')+'</div></div>'
+            + '<b class="mono">'+vMoney(v.amount)+'</b></li>'; }).join('') + '</ul>'
+        : '<div class="muted" style="padding:10px 0">'+(f==='pending'?'لا توجد سندات بانتظار توقيعك':'لا توجد سندات صادرة لك')+'</div>')
+      + '</div>';
+  }).catch(function(e){ fail(V,e); });
+}
+function viewMyVoucher(V, p){
+  var id = parseInt(p[0],10);
+  V.innerHTML = '<div class="center muted">جارٍ التحميل…</div>';
+  rpc('imp_my_voucher', {p_id:id}).then(function(v){
+    var live = v.status !== 'cancelled';
+    var staffName = v.staff_signed_name || v.paid_name || v.created_name || '';
+    function img(sig){ return '<img src="'+sig+'" alt="التوقيع" style="max-width:100%;height:70px;object-fit:contain;display:block;margin:6px auto">'; }
+    V.innerHTML = '<div class="noprint row" style="margin-bottom:10px"><a class="btn ghost" href="#my">← سنداتي</a><span class="grow"></span><button class="btn" onclick="window.print()">🖨 طباعة</button></div>'
+      + '<div class="card voucher'+(live?'':' void')+'">'
+      + '<div class="row" style="border-bottom:2px solid var(--deep);padding-bottom:10px;margin-bottom:12px"><div class="grow"><b class="display" style="font-size:18px">مؤسسة الصميل</b><div class="muted">مركز إيواء المركبات</div></div>'
+      + '<div style="text-align:center"><h2 style="margin:0;font-size:22px">'+VK[v.kind]+'</h2>'+vTag(v.status)+'</div>'
+      + '<div class="grow" style="text-align:left"><div>رقم <b class="mono">'+esc(v.no)+'</b></div><div>التاريخ <span class="mono">'+esc(v.voucher_date)+'</span></div></div></div>'
+      + '<div class="amountBox"><span>المبلغ</span><b class="mono">'+vMoney(v.amount)+'</b><span>ريال</span></div>'
+      + '<div class="muted" style="text-align:center;margin-bottom:14px">'+esc(tafqit(v.amount))+'</div>'
+      + '<dl class="kv">' + kv('اصرفوا إلى', v.party_name) + kv('وذلك مقابل', v.purpose) + kv('التصنيف', v.category)
+      + kv('طريقة الدفع', VMETHOD[v.method]) + kv('رقم المرجع', v.reference, true)
+      + kv('أصدره', v.created_name + ' — ' + fmtDT(v.created_at)) + (v.paid_at ? kv('صرفه', v.paid_name + ' — ' + fmtDT(v.paid_at)) : '')
+      + (live ? '' : kv('أُلغي', fmtDT(v.cancelled_at) + ' — السبب: ' + v.cancel_reason)) + '</dl>'
+      + '<div class="vsign"><div class="box"><h4>المستلم (أنت)</h4><div class="ln"><span>الاسم:</span><b>'+esc(v.party_name)+'</b></div>'
+      + (v.party_sig ? img(v.party_sig) + '<div class="muted" style="text-align:center">✓ وقّعتَ — '+fmtDT(v.party_signed_at)+'</div>'
+         : '<div class="ln sig"><span>التوقيع:</span><b></b></div>'
+           + (live ? '<div class="noprint" style="margin-top:10px"><div class="muted" style="margin-bottom:6px">بتوقيعك تُقرّ باستلام مبلغ '+vMoney(v.amount)+' ريال وفق البيانات أعلاه.</div>'
+             + '<div class="sigpad" id="mvPad"><span id="mvHint">وقّع هنا ☝</span><canvas id="mvCan"></canvas></div>'
+             + '<div class="row" style="margin-top:6px"><button class="btn" id="mvSign">✍ أوقّع باستلام المبلغ</button><a href="#" class="muted" id="mvClear">مسح</a></div></div>' : ''))
+      + '</div><div class="box"><h4>المُسلِّم (المحاسب)</h4><div class="ln"><span>الاسم:</span><b>'+esc(staffName)+'</b></div>'
+      + (v.staff_sig ? img(v.staff_sig) + '<div class="muted" style="text-align:center">✓ '+fmtDT(v.staff_signed_at)+'</div>' : '<div class="ln sig"><span>التوقيع:</span><b></b></div>')
+      + '</div></div></div>';
+    sigPad('mv', function(sig){ return rpc('imp_my_voucher_sign', {p_id:v.id, p_sig:sig}).then(function(){ MYPEND.at = 0; }); }, '✓ حُفظ توقيعك', v, viewMyVoucher);
+  }).catch(function(e){ fail(V,e); });
+}
+
 /* ================= أوامر الصرف وسندات القبض ================= */
 var VK = {payment:'أمر صرف', receipt:'سند قبض'};
 var VSTATUS = {issued:'بانتظار الصرف', paid:'مصروف', received:'مقبوض', cancelled:'ملغى'};
@@ -2521,7 +2587,7 @@ function bindVoucherSigns(v){
   sigPad('vs', function(sig){ return rpc('imp_voucher_staff_sign', {p_id:v.id, p_sig:sig}); }, '✓ حُفظ توقيعك', v);
   sigPad('vp', function(sig){ return rpc('imp_voucher_party_sign_here', {p_id:v.id, p_sig:sig}); }, '✓ حُفظ توقيع '+(pay?'المستفيد':'الدافع'), v);
 }
-function sigPad(pre, save, okMsg, v){
+function sigPad(pre, save, okMsg, v, after){
   if(!$(pre+'Can')) return;
   var pad = $(pre+'Pad'), c = $(pre+'Can'), ctx, drawn = false, on = false, lx = 0, ly = 0;
   c.width = pad.offsetWidth; c.height = pad.offsetHeight; ctx = c.getContext('2d');
@@ -2537,7 +2603,7 @@ function sigPad(pre, save, okMsg, v){
   $(pre+'Sign').onclick = function(){
     if(!drawn){ toast('وقّع أولاً في المربع'); return; }
     var btn = this; btn.disabled = true;
-    save(c.toDataURL('image/png')).then(function(){ toast(okMsg); viewVoucher($('view'), [v.id]); })
+    save(c.toDataURL('image/png')).then(function(){ toast(okMsg); (after || viewVoucher)($('view'), [v.id]); })
       .catch(function(e){ btn.disabled = false; toast(e.message, 4000); });
   };
 }
