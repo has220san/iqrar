@@ -88,7 +88,8 @@ function render(){
     + '<div class="row"><span class="lbl">'+(pay ? 'اصرفوا إلى' : 'استلمنا من')+'</span><span class="val">'+esc(v.party_name)+'</span></div>'
     + '<div class="row"><span class="lbl">'+(pay ? 'وذلك مقابل' : 'وذلك عن')+'</span><span class="val">'+esc(v.purpose)+'</span></div>'
     + '<div class="row"><span class="lbl">طريقة الدفع</span><span class="val">'+esc(METHOD[v.method] || v.method)+(v.reference ? ' — '+esc(v.reference) : '')+'</span></div>'
-    + (v.vehicle ? '<div class="row"><span class="lbl">المركبة</span><span class="val">'+esc(v.vehicle)+'</span></div>' : '')
+    + (v.vehicle ? '<div class="row"><span class="lbl">'+(v.vehicle.indexOf('،') >= 0 ? 'المركبات' : 'المركبة')+'</span><span class="val">'+esc(v.vehicle)+'</span></div>' : '')
+    + (v.drivers ? '<div class="row"><span class="lbl">'+(v.drivers.indexOf('،') >= 0 ? 'السائقون' : 'السائق')+'</span><span class="val">'+esc(v.drivers)+'</span></div>' : '')
     + (v.notes ? '<div class="row"><span class="lbl">ملاحظات</span><span class="val" style="white-space:pre-wrap">'+esc(v.notes)+'</span></div>' : '')
     + '<div class="row"><span class="lbl">الموظف</span><span class="val">'+esc(v.staff_name)+'</span></div>'
     + '</div></div>'

@@ -2309,11 +2309,12 @@ function viewVouchers(V){
 function voucherList(rows, empty){
   if(!rows.length) return '<div class="muted" style="padding:10px 0">'+(empty||'لا توجد سندات')+'</div>';
   return '<ul class="list">' + rows.map(function(v){
-    var veh = v.vehicle ? (v.vehicle.plate || v.vehicle.vin || ('ملف '+v.vehicle.id)) : '';
+    var vl = (v.vehicles && v.vehicles.length) ? v.vehicles : (v.vehicle ? [v.vehicle] : []);
+    var veh = vl.map(function(x){ return x.plate || x.vin || ('ملف '+x.id); }).join('، ');
     return '<li onclick="go(\'#vch/'+v.id+'\')" style="'+(v.status==='cancelled'?'opacity:.55':'')+'"><div class="grow"><div class="t">'
       + '<span class="mono">'+esc(v.no)+'</span> '+esc(VK[v.kind])+' — '+esc(v.party_name)+' '+vTag(v.status)
       + (v.status!=='cancelled' ? (v.party_signed && v.staff_signed ? '<span class="tag s2">✍ موقّع من الطرفين</span>' : '<span class="tag">✍ '+((v.party_signed?1:0)+(v.staff_signed?1:0))+' من 2</span>') : '')+'</div>'
-      + '<div class="s">'+fmtDate(v.voucher_date)+' · '+esc(v.purpose)+(v.category?' · '+esc(v.category):'')+(veh?' · مركبة '+esc(veh):'')
+      + '<div class="s">'+fmtDate(v.voucher_date)+' · '+esc(v.purpose)+(v.category?' · '+esc(v.category):'')+(veh?' · '+(vl.length>1?'مركبات ':'مركبة ')+esc(veh):'')
       + (v.kind==='payment' && v.cost_bearer==='establishment' ? ' · على المنشأة' : '') + (v.beneficiary_type==='internal' ? ' · موظف' : '')
       + (v.notes ? '<br>ملاحظات: '+esc(v.notes) : '') + '</div></div>'
       + '<b class="mono" style="color:'+(v.kind==='payment'?'var(--danger)':'var(--ok)')+'">'+(v.kind==='payment'?'−':'+')+vMoney(v.amount)+'</b></li>';
@@ -2326,7 +2327,7 @@ function viewVoucherNew(V, p){
   if(!VK[kind]) { go('#vouchers'); return; }
   if(!canVoucher(kind)){ V.innerHTML = '<div class="msg err">ليست لديك صلاحية لإصدار '+VK[kind]+'.</div>'; return; }
   var qs = new URLSearchParams((location.hash.split('?')[1])||'');
-  var pay = kind === 'payment', ref = uuid(), veh = null;
+  var pay = kind === 'payment', ref = uuid(), vehs = [];
   V.innerHTML = '<div class="card"><h2>'+(pay?'أمر صرف جديد':'سند قبض جديد')+'</h2>'
     + '<div class="row"><div class="field grow"><label>التاريخ</label><input type="date" id="vDate" value="'+todayISO()+'"></div>'
     + '<div class="field grow"><label>المبلغ (ريال)</label><input id="vAmt" class="mono" inputmode="decimal" placeholder="0.00"></div></div>'
@@ -2340,12 +2341,12 @@ function viewVoucherNew(V, p){
     + '<div class="row"><div class="field grow"><label>طريقة الدفع</label><select id="vMethod">'+Object.keys(VMETHOD).map(function(k){ return '<option value="'+k+'">'+VMETHOD[k]+'</option>'; }).join('')+'</select></div>'
     + '<div class="field grow"><label>رقم الحوالة / الشيك / العملية</label><input id="vRef" class="mono"></div></div>'
     + '<div class="row"><div class="field grow"><label>التصنيف</label><input id="vCat" list="vCats"><datalist id="vCats">'+VCATS[kind].map(function(c){ return '<option value="'+esc(c)+'">'; }).join('')+'</datalist></div>'
-    + '<div class="field grow"><label>السائق (اختياري)</label><select id="vDrv"><option value="">—</option></select></div></div>'
+    + '</div><div class="field"><label>السائقون (اختياري)</label><div id="vDrvRows"></div><button type="button" class="btn ghost" id="vDrvAdd">+ إضافة سائق</button></div>'
     + '<div class="field"><label>البيان ('+(pay?'وذلك مقابل':'وذلك عن')+')</label><input id="vPurpose"></div>'
     + (pay ? '<div class="field"><label>التحمّل</label><div class="row">'
         + '<label class="chk"><input type="radio" name="vCb" value="vehicle"> على مركبة</label>'
         + '<label class="chk"><input type="radio" name="vCb" value="establishment" checked> على المنشأة</label></div></div>' : '')
-    + '<div class="field" id="vVehBox"><label>'+(pay?'المركبة التي يُحمَّل عليها المبلغ':'المركبة (اختياري)')+'</label><div id="vVehSel"></div><div class="row"><input class="grow" id="vVehQ" style="border:1px solid var(--line);border-radius:9px;padding:10px 12px;font-size:16px" placeholder="اللوحة أو رقم الإيواء أو رقم الملف"><button class="btn ghost" id="vVehGo">بحث</button></div><div id="vVehRes"></div></div>'
+    + '<div class="field" id="vVehBox"><label>'+(pay?'المركبات التي يُحمَّل عليها المبلغ':'المركبات (اختياري)')+'</label><div id="vVehSel"></div><button type="button" class="btn ghost" id="vVehAdd" style="display:none">+ إضافة مركبة أخرى</button><div id="vVehFind"><div class="row"><input class="grow" id="vVehQ" style="border:1px solid var(--line);border-radius:9px;padding:10px 12px;font-size:16px" placeholder="اللوحة أو رقم الإيواء أو رقم الملف"><button class="btn ghost" id="vVehGo">بحث</button></div><div id="vVehRes"></div></div></div>'
     + '<div class="field"><label>ملاحظات</label><textarea id="vNotes"></textarea></div>'
     + (pay ? '<label class="chk"><input type="checkbox" id="vPaidNow"> صُرف المبلغ الآن (يُسجَّل الأمر «مصروف» مباشرة)</label>' : '')
     + '<div id="vMsg"></div><button class="btn big '+(pay?'amber':'ok')+'" id="vSave">'+(pay?'إصدار أمر الصرف':'إصدار سند القبض')+'</button></div>';
@@ -2373,24 +2374,61 @@ function viewVoucherNew(V, p){
     }).catch(function(e){ toast(e.message, 4000); });
   }
   $('vAmt').oninput = function(){ var n = parseFloat(this.value.replace(/,/g,'')); $('vWords').textContent = n > 0 ? tafqit(n) : ''; };
-  loadDrivers().then(function(d){
-    $('vDrv').innerHTML = '<option value="">—</option><optgroup label="سائقو المؤسسة">'
-      + d.filter(function(x){return x.kind==='internal';}).map(function(x){ return '<option value="'+x.id+'">'+esc(x.name)+'</option>'; }).join('')
-      + '</optgroup><optgroup label="من خارج المؤسسة">'
-      + d.filter(function(x){return x.kind==='external';}).map(function(x){ return '<option value="'+x.id+'">'+esc(x.name)+(x.phone?' — '+esc(x.phone):'')+'</option>'; }).join('') + '</optgroup>';
-    if(qs.get('driver')) { $('vDrv').value = qs.get('driver'); $('vDrv').onchange(); }
-  }).catch(function(){});
-  $('vDrv').onchange = function(){
-    var d = (DRIVERS||[]).filter(function(x){ return String(x.id) === $('vDrv').value; })[0];
-    if(d){ if(!$('vParty').value) $('vParty').value = d.name; if(!$('vPhone').value) $('vPhone').value = d.phone || ''; }
-  };
-  function setVeh(v){
-    veh = v;
-    $('vVehSel').innerHTML = v ? '<div class="msg ok" style="display:flex;gap:8px;align-items:center"><span class="grow">'+esc(v.plate || v.vin || 'بلا لوحة')
-      + ' — ملف <span class="mono">#'+v.id+'</span>'+(v.impound_no?' — إيواء <span class="mono">'+esc(v.impound_no)+'</span>':'')+'</span><button class="btn ghost" id="vVehX">إزالة</button></div>' : '';
-    $('vVehRes').innerHTML = '';
-    if($('vVehX')) $('vVehX').onclick = function(){ setVeh(null); };
+  /* السائقون: سائق المؤسسة من القائمة، والسائق الخارجي يُكتب اسمه وجواله يدوياً. زر + لإضافة سائق آخر */
+  var VEXT = '__ext';
+  function drvOptions(){
+    return '<option value="'+VEXT+'">✎ سائق خارجي (كتابة يدوية)</option><optgroup label="سائقو المؤسسة">'
+      + (DRIVERS||[]).filter(function(x){ return x.kind==='internal'; }).map(function(x){ return '<option value="'+x.id+'">'+esc(x.name)+'</option>'; }).join('')
+      + '</optgroup>';
   }
+  function fillParty(name, phone){ if(name && !$('vParty').value.trim()){ $('vParty').value = name; if(!$('vPhone').value.trim()) $('vPhone').value = phone || ''; } }
+  function addDrvRow(pre){
+    var row = document.createElement('div');
+    row.className = 'row vdRow'; row.style.marginBottom = '6px';
+    row.innerHTML = '<select class="vdK" style="flex:1 1 170px">'+drvOptions()+'</select>'
+      + '<input class="vdN grow" placeholder="اسم السائق الخارجي" style="border:1px solid var(--line);border-radius:9px;padding:10px 12px;font-size:16px">'
+      + '<input class="vdP mono" inputmode="tel" placeholder="الجوال" style="border:1px solid var(--line);border-radius:9px;padding:10px 12px;font-size:16px;width:140px">'
+      + '<button type="button" class="btn ghost vdX" title="حذف السائق">✕</button>';
+    var k = row.querySelector('.vdK'), n = row.querySelector('.vdN'), ph = row.querySelector('.vdP');
+    function sync(){ var ext = k.value === VEXT; n.style.display = ext ? '' : 'none'; ph.style.display = ext ? '' : 'none'; }
+    k.onchange = function(){ sync(); if(k.value === VEXT) n.focus(); else { var d = (DRIVERS||[]).filter(function(x){ return String(x.id) === k.value; })[0]; if(d) fillParty(d.name, d.phone); } };
+    n.onchange = function(){ fillParty(n.value.trim(), ph.value.trim()); };
+    row.querySelector('.vdX').onclick = function(){ row.remove(); if(!$('vDrvRows').children.length) addDrvRow(); };
+    if(pre){ if(pre.id && pre.kind === 'internal') k.value = String(pre.id); else { n.value = pre.name || ''; ph.value = pre.phone || ''; } }
+    sync();
+    $('vDrvRows').appendChild(row);
+    return row;
+  }
+  function drvRows(){
+    return Array.prototype.map.call(document.querySelectorAll('#vDrvRows .vdRow'), function(r){
+      var k = r.querySelector('.vdK').value;
+      return k === VEXT ? {name:r.querySelector('.vdN').value.trim(), phone:r.querySelector('.vdP').value.trim()} : {id:+k};
+    }).filter(function(d){ return d.id || d.name || d.phone; });
+  }
+  $('vDrvAdd').onclick = function(){ addDrvRow().querySelector('.vdN').focus(); };
+  addDrvRow();
+  loadDrivers().then(function(){
+    Array.prototype.forEach.call(document.querySelectorAll('#vDrvRows .vdK'), function(k){ var cur = k.value; k.innerHTML = drvOptions(); k.value = cur; });
+    var pd = qs.get('driver') && (DRIVERS||[]).filter(function(x){ return String(x.id) === qs.get('driver'); })[0];
+    if(pd){ $('vDrvRows').innerHTML = ''; addDrvRow(pd); fillParty(pd.name, pd.phone); }
+  }).catch(function(){});
+  /* المركبات: واحدة أو أكثر. بعد اختيار مركبة يظهر زر + لإضافة مركبة أخرى */
+  function drawVehs(showFind){
+    $('vVehSel').innerHTML = vehs.map(function(v, i){
+      return '<div class="msg ok" style="display:flex;gap:8px;align-items:center;margin-bottom:6px"><span class="grow">'+(vehs.length>1?'<b class="mono">'+(i+1)+'.</b> ':'')+esc(v.plate || v.vin || 'بلا لوحة')
+        + ' — ملف <span class="mono">#'+v.id+'</span>'+(v.impound_no?' — إيواء <span class="mono">'+esc(v.impound_no)+'</span>':'')+'</span><button type="button" class="btn ghost" data-x="'+i+'">إزالة</button></div>';
+    }).join('');
+    Array.prototype.forEach.call($('vVehSel').querySelectorAll('[data-x]'), function(b){ b.onclick = function(){ vehs.splice(+b.getAttribute('data-x'), 1); drawVehs(); }; });
+    var find = showFind || !vehs.length;
+    $('vVehFind').style.display = find ? '' : 'none';
+    $('vVehAdd').style.display = find ? 'none' : '';
+  }
+  function setVeh(v){
+    if(v && !vehs.some(function(x){ return x.id === v.id; })) vehs.push(v);
+    $('vVehRes').innerHTML = ''; $('vVehQ').value = '';
+    drawVehs();
+  }
+  $('vVehAdd').onclick = function(){ drawVehs(true); $('vVehQ').focus(); };
   var vehSeq = 0;
   function findVeh(q){
     var my = ++vehSeq;
@@ -2415,14 +2453,15 @@ function viewVoucherNew(V, p){
     var manual = bt === 'internal' && $('vStaff').value === VMANUAL;
     if(bt === 'internal' && !$('vStaff').value){ $('vMsg').innerHTML = '<div class="msg err">اختر الموظف المستفيد أو «إدخال يدوي»</div>'; return; }
     if(manual && !$('vParty').value.trim()){ $('vMsg').innerHTML = '<div class="msg err">اكتب اسم المستفيد الداخلي</div>'; return; }
-    if(cb === 'vehicle' && !veh){ $('vMsg').innerHTML = '<div class="msg err">اختر المركبة التي يُحمَّل عليها المبلغ</div>'; return; }
+    if(cb === 'vehicle' && !vehs.length){ $('vMsg').innerHTML = '<div class="msg err">اختر المركبة التي يُحمَّل عليها المبلغ</div>'; return; }
     var data = {kind:kind, client_ref:ref, voucher_date:$('vDate').value, amount:amt, party_name:$('vParty').value, party_phone:$('vPhone').value,
                 method:$('vMethod').value, reference:$('vRef').value, category:$('vCat').value, purpose:$('vPurpose').value,
-                vehicle_id: veh ? veh.id : null, driver_id:$('vDrv').value || null, notes:$('vNotes').value,
+                vehicles: vehs.map(function(v){ return v.id; }), drivers: drvRows(), notes:$('vNotes').value,
                 paid_now: pay && $('vPaidNow').checked,
                 beneficiary_type: bt, beneficiary_staff: bt === 'internal' && !manual ? $('vStaff').value : null, cost_bearer: cb};
     if(bt === 'internal' && !manual){ data.party_name = ''; data.party_phone = ''; }
-    if(cb === 'establishment') data.vehicle_id = null;
+    if(cb === 'establishment') data.vehicles = [];
+    if(data.drivers.some(function(d){ return !d.id && !d.name; })){ $('vMsg').innerHTML = '<div class="msg err">اكتب اسم السائق الخارجي أو احذف سطره</div>'; return; }
     btn.disabled = true;
     rpc('imp_voucher_save', {p_data:data}).then(function(v){ VPEND.at = 0; toast('✓ صدر '+VK[kind]+' رقم '+v.no); go('#vch/'+v.id); })
       .catch(function(e){ btn.disabled = false; $('vMsg').innerHTML = '<div class="msg err">'+esc(e.message)+'</div>'; });
@@ -2505,7 +2544,10 @@ function sigPad(pre, save, okMsg, v){
 
 function renderVoucher(V, v){
   var pay = v.kind === 'payment', canAct = can('accountant');
-  var veh = v.vehicle ? (v.vehicle.plate || v.vehicle.vin || 'بلا لوحة') + (v.vehicle.impound_no ? ' — إيواء ' + v.vehicle.impound_no : '') : '';
+  var vehs = (v.vehicles && v.vehicles.length) ? v.vehicles : (v.vehicle ? [v.vehicle] : []);
+  var drvs = (v.drivers && v.drivers.length) ? v.drivers : (v.driver ? [v.driver] : []);
+  var vehHtml = vehs.map(function(x){ return '<a href="#v/'+x.id+'">'+esc((x.plate || x.vin || 'بلا لوحة') + (x.impound_no ? ' — إيواء ' + x.impound_no : ''))+'</a> <span class="muted mono">#'+x.id+'</span>'; }).join('<br>');
+  var drvHtml = drvs.map(function(d){ return esc(d.name) + (d.phone ? ' — <span class="mono">'+esc(d.phone)+'</span>' : '') + (d.kind === 'external' ? ' <span class="muted">(خارجي)</span>' : ''); }).join('<br>');
   var h = '<div class="noprint row" style="margin-bottom:10px"><a class="btn ghost" href="#vouchers">← السندات</a><span class="grow"></span>'+sealToggle()+'<button class="btn" id="vPrint">🖨 طباعة</button></div>';
   h += '<div class="card voucher'+(v.status==='cancelled'?' void':'')+'">'
     + '<div class="row" style="border-bottom:2px solid var(--deep);padding-bottom:10px;margin-bottom:12px"><div class="grow"><b class="display" style="font-size:18px">مؤسسة الصميل</b><div class="muted">مركز إيواء المركبات</div></div>'
@@ -2518,8 +2560,8 @@ function renderVoucher(V, v){
     + kv(pay ? 'وذلك مقابل' : 'وذلك عن', v.purpose) + kv('التصنيف', v.category)
     + kv('طريقة الدفع', VMETHOD[v.method]) + kv('رقم المرجع', v.reference, true)
     + (pay && v.cost_bearer ? kv('التحمّل', v.cost_bearer === 'vehicle' ? 'على المركبة' : 'على المنشأة') : '')
-    + (v.vehicle ? '<dt>المركبة</dt><dd><a href="#v/'+v.vehicle.id+'">'+esc(veh)+'</a> <span class="muted mono">#'+v.vehicle.id+'</span></dd>' : '')
-    + kv('السائق', v.driver && v.driver.name)
+    + (vehs.length ? '<dt>'+(vehs.length > 1 ? 'المركبات ('+vehs.length+')' : 'المركبة')+'</dt><dd>'+vehHtml+'</dd>' : '')
+    + (drvs.length ? '<dt>'+(drvs.length > 1 ? 'السائقون ('+drvs.length+')' : 'السائق')+'</dt><dd>'+drvHtml+'</dd>' : '')
     + kv('أصدره', v.created_name + ' — ' + fmtDT(v.created_at))
     + (v.paid_at ? kv('صرفه', v.paid_name + ' — ' + fmtDT(v.paid_at)) : '')
     + (v.status === 'cancelled' ? kv('أُلغي', v.cancelled_by + ' — ' + fmtDT(v.cancelled_at) + ' — السبب: ' + v.cancel_reason) : '')
