@@ -234,7 +234,7 @@ var GPS_MAX_M = 10;
 var ROLE_NAMES = {manager:'المدير',guard:'حارس الإيواء',data_entry:'مدخل البيانات',reception:'الاستقبال',accountant:'المحاسب',dhahban:'موظف ذهبان',driver:'سائق'};
 var STATUS = {1:'بانتظار المراجعة',2:'مكتملة البيانات',3:'في النقل',4:'طلب أمر خروج',5:'مدفوعة',6:'إذن منتهٍ',7:'خرجت'};
 var KIND = {police_doc:'ورقة الإيواء',front:'الأمام',back:'الخلف',right:'الجانب الأيمن',left:'الجانب الأيسر',vin:'رقم الهيكل',
-            parking:'في مكانها',belongings:'مقتنيات',transfer_out:'خروج للنقل',transfer_in:'استلام بعد النقل',archive:'أرشيف',invoice:'فاتورة'};
+            parking:'في مكانها',extra:'صورة إضافية',belongings:'مقتنيات',transfer_out:'خروج للنقل',transfer_in:'استلام بعد النقل',archive:'أرشيف',invoice:'فاتورة'};
 var INTAKE_STEPS = [
   {kind:'police_doc', title:'ورقة الإيواء الموقّعة من الشرطة', hint:'صوّر الورقة كاملة وواضحة'},
   {kind:'front', title:'المركبة من الأمام', hint:'يجب أن تظهر اللوحة'},
@@ -425,6 +425,7 @@ function sendItem(it){
   }).then(function(){
     var photos = it.photos.map(function(p){ return {kind:p.kind, path:p.path, lat:p.lat, lng:p.lng, accuracy:p.accuracy, note:p.note||''}; });
     if(it.type === 'intake') return rpc('imp_intake', {p_data: Object.assign({}, it.data, {client_ref: it.client_ref, photos: photos})});
+    if(it.type === 'intake_edit') return rpc('imp_intake_edit', {p_id: it.data.vehicle_id, p_data: it.data.fields, p_photos: photos});
     if(it.type === 'guard_check') return rpc('imp_guard_check', {p_id: it.data.vehicle_id, p_data: it.data.fields, p_photos: photos});
     if(it.type === 'belongings') return rpc('imp_add_belongings', {p_vehicle: it.data.vehicle_id, p_photos: photos});
     if(it.type === 'transfer_send') return rpc('imp_transfer_send', {p_id: it.data.vehicle_id, p_to: it.data.to_site, p_driver: it.data.driver_id||null, p_photos: photos});
@@ -471,7 +472,7 @@ window.addEventListener('hashchange', route);
 function tabs(){
   if(ME.role === 'driver'){ var dc = (location.hash||'').split('/')[0].split('?')[0] === '#dq';
     var mc = /^#my/.test((location.hash||'').split('/')[0].split('?')[0]);
-    var nc = (location.hash||'').split('/')[0].split('?')[0] === '#new';
+    var nc = /^#(new|iedit)$/.test((location.hash||'').split('/')[0].split('?')[0]);
     $('tabs').innerHTML = '<a href="#acct" class="'+(dc||mc||nc?'':'on')+'">حسابي</a><a href="#new" class="'+(nc?'on':'')+'">تصوير مركبة</a><a href="#dq" class="'+(dc?'on':'')+'">استعلام مركبة</a><a href="#my" class="'+(mc?'on':'')+'" id="tab_my">سنداتي</a>'; myPendingBadge(); return; }
   var t = can('accountant') ? [['#dash','المتابعة']] : [];  // المتابعة للمحاسب والمدير فقط
   if(can('guard','dhahban')) t.push(['#new','إيواء جديد'], ['#incoming','قادمة إليك']);
@@ -494,6 +495,7 @@ function tabs(){
   if(cur==='#quote' || cur==='#qedit') cur = '#quotes';
   if(cur==='#invEdit') cur = '#cashier';
   if(cur==='#myv') cur = '#my';
+  if(cur==='#iedit') cur = '#new';
   $('tabs').innerHTML = t.map(function(x){ return '<a href="'+x[0]+'" class="'+(x[0]===cur?'on':'')+'" id="tab_'+x[0].slice(1)+'">'+x[1]+'</a>'; }).join('');
   myPendingBadge();
   if(can('guard','dhahban')) guardChecksBadge();
@@ -519,9 +521,9 @@ function route(){
            '#release':viewReleaseQueue,'#cashier':viewCashier,'#print':viewPrint,'#gate':viewGate,
            '#accounts':viewAccounts,'#acct':viewAcct,'#daNew':viewDaNew,'#dq':viewDriverLookup,
            '#vouchers':viewVouchers,'#vnew':viewVoucherNew,'#vch':viewVoucher,'#reports':viewReports,'#daEdit':viewDaEdit,
-           '#invEdit':viewInvoiceEdit,'#my':viewMyVouchers,'#myv':viewMyVoucher,'#quotes':viewQuotes,'#quote':viewQuote,'#qedit':viewQuoteEdit}[p[0].split('?')[0]] || viewDash;
+           '#invEdit':viewInvoiceEdit,'#iedit':viewIntakeEdit,'#my':viewMyVouchers,'#myv':viewMyVoucher,'#quotes':viewQuotes,'#quote':viewQuote,'#qedit':viewQuoteEdit}[p[0].split('?')[0]] || viewDash;
   if(r === viewDash && !can('accountant')){ location.replace(homeHash()); return; }
-  if(ME.role === 'driver' && r !== viewAcct && r !== viewDaNew && r !== viewOutbox && r !== viewDriverLookup && r !== viewMyVouchers && r !== viewMyVoucher && r !== viewIntake) r = viewAcct;
+  if(ME.role === 'driver' && r !== viewAcct && r !== viewDaNew && r !== viewOutbox && r !== viewDriverLookup && r !== viewMyVouchers && r !== viewMyVoucher && r !== viewIntake && r !== viewIntakeEdit) r = viewAcct;
   r(V, p.slice(1));
 }
 
@@ -624,7 +626,7 @@ function viewList(V){
 var IN = null;
 function viewIntake(V){
   if(!can('guard','dhahban','driver')) return fail(V, new Error('هذه الشاشة للحارس وموظف ذهبان والسائق'));
-  if(!IN) IN = {step:0, photos:{}, belongings:[], data:{site: intakeSites()[0] || '', plate:'', vin:'', impound_no:'', source_place:'', driver_id: isDrv() ? String(ME.driver_id||'') : '', noPlate:false}, newDriver:null, checks:null};
+  if(!IN) IN = {step:0, photos:{}, belongings:[], data:{site: intakeSites()[0] || '', plate:'', vin:'', impound_no:'', source_place:'', driver_id: isDrv() ? String(ME.driver_id||'') : '', driver2_id:'', noPlate:false}, extras:[], newDriver:null, checks:null};
   window._leave = function(){ gpsStop(); };
   renderIntake(V);
 }
@@ -643,7 +645,9 @@ function renderIntake(V){
       + (ph ? '<img class="preview" src="'+ph.blobUrl+'" alt="">' : '<p class="muted" style="margin-bottom:14px">'+esc(st.hint)+'</p>')
       + '<button class="btn big '+(ph?'ghost':'')+'" id="cap">'+(ph?'إعادة التصوير':'📷 التقاط الصورة')+'</button>'
       + '<div class="row" style="margin-top:10px">'+(s>0?'<button class="btn ghost grow" id="back">السابق</button>':'<button class="btn ghost grow" id="cancel">إلغاء</button>')
-      + '<button class="btn grow" id="next" '+(ph?'':'disabled')+'>التالي</button></div></div>';
+      + '<button class="btn grow" id="next" '+(ph?'':'disabled')+'>التالي</button></div></div>'
+      + (s === 0 && !Object.keys(IN.photos).length ? '<div id="myIn"></div>' : '');
+    if($('myIn')) myIntakesCard();
     $('cap').onclick = function(){ pickPhoto(false).then(function(f){ if(!f.length) return; $('cap').disabled=true; $('cap').textContent='جارٍ تجهيز الصورة…';
       compressImage(f[0]).then(function(b){ IN.photos[st.kind] = {kind:st.kind, blob:b, blobUrl:URL.createObjectURL(b), taken_at:Date.now()}; renderIntake(); })
       .catch(function(){ toast('تعذّر قراءة الصورة، حاول مرة أخرى'); renderIntake(); }); }); };
@@ -689,10 +693,12 @@ function renderIntakeForm(V, dots){
     + '<div id="checks"></div>'
     + (isDrv() ? '<p class="muted" style="margin-bottom:10px">السائق: <b>'+esc(ME.name)+'</b> — تُسجّل المركبة باسمك وتظهر في «استعلام مركبة».</p>'
        : '<div class="field"><label>السائق *</label><select id="fDrv"><option>جارٍ التحميل…</option></select></div>')
+    + '<div class="field"><label>سائق ثانٍ شارك في النقل (اختياري)</label><div id="d2Box"><select id="fD2"><option value="">— لا يوجد —</option></select></div></div>'
     + '<div id="newDrv" style="display:none"><div class="row"><div class="field grow"><label>جوال السائق</label><input id="ndPhone" inputmode="tel" class="mono"></div>'
     + '<div class="field grow"><label>اسم السائق</label><input id="ndName"></div></div><div class="hint muted" id="ndHint" style="margin:-6px 0 10px"></div></div>'
     + '<div class="field"><label>من أين أتت المركبة *</label><input id="fSrc" value="'+esc(d.source_place)+'" placeholder="مثلاً: قسم شرطة الجامعة"></div>'
     + '<div class="row"><button class="btn ghost grow" id="back">السابق</button><button class="btn grow" id="next">التالي</button></div></div>';
+  loadDrivers().then(function(){ if($('d2Box')) $('d2Box').innerHTML = driver2Select('fD2', d.driver2_id, isDrv() ? ME.driver_id : ''); }).catch(function(){});
   if(!isDrv()) driverPicker('fDrv', d.driver_id).then(function(){ if(IN.newDriver){ $('fDrv').value='new'; showNd(); } });
   function showNd(){ $('newDrv').style.display = $('fDrv').value==='new' ? '' : 'none';
     if(IN.newDriver){ $('ndPhone').value = IN.newDriver.phone; $('ndName').value = IN.newDriver.name; } }
@@ -719,6 +725,7 @@ function renderIntakeForm(V, dots){
   function save(){
     d.plate = d.noPlate ? '' : $('fPlate').value.trim(); d.vin = $('fVin').value.trim().toUpperCase();
     d.impound_no = $('fIno').value.trim(); d.source_place = $('fSrc').value.trim();
+    d.driver2_id = $('fD2') ? $('fD2').value : d.driver2_id;
     if(isDrv()){ d.driver_id = String(ME.driver_id||''); IN.newDriver = null; return; }
     var dv = $('fDrv').value;
     if(dv === 'new'){ d.driver_id = ''; IN.newDriver = {name:$('ndName').value.trim(), phone:$('ndPhone').value.replace(/\D/g,'')}; }
@@ -764,13 +771,18 @@ function renderIntakeParking(V, dots){
 
 function renderIntakeFinal(V, dots){
   var d = IN.data, drv = isDrv() ? ME.name : IN.newDriver ? IN.newDriver.name + ' (جديد)' : ((DRIVERS||[]).filter(function(x){ return String(x.id)===String(d.driver_id); })[0]||{}).name;
-  var photos = INTAKE_STEPS.map(function(s){ return IN.photos[s.kind]; }).concat(isDrv() ? [] : [IN.photos.parking]).concat(IN.belongings);
+  var photos = INTAKE_STEPS.map(function(s){ return IN.photos[s.kind]; }).concat(isDrv() ? [] : [IN.photos.parking]).concat(IN.extras).concat(IN.belongings);
+  var drv2 = ((DRIVERS||[]).filter(function(x){ return String(x.id)===String(d.driver2_id); })[0]||{}).name;
   V.innerHTML = '<div class="card">'+dots+'<h2>مراجعة وتسجيل الدخول</h2>'
     + '<dl class="kv" style="margin-bottom:12px"><dt>الموقع</dt><dd>'+esc(SITES[d.site])+'</dd>'
     + '<dt>'+(d.noPlate?'رقم الهيكل':'اللوحة')+'</dt><dd>'+esc(d.noPlate?d.vin:d.plate)+'</dd>'
     + (d.impound_no?'<dt>رقم الإيواء</dt><dd class="mono">'+esc(d.impound_no)+'</dd>':'')
-    + '<dt>السائق</dt><dd>'+esc(drv||'')+'</dd><dt>من</dt><dd>'+esc(d.source_place)+'</dd></dl>'
+    + '<dt>السائق</dt><dd>'+esc(drv||'')+'</dd>' + (drv2 ? '<dt>السائق الثاني</dt><dd>'+esc(drv2)+'</dd>' : '') + '<dt>من</dt><dd>'+esc(d.source_place)+'</dd></dl>'
     + photoGrid(photos)
+    + '<h3 style="margin-top:14px">صور إضافية (اختياري)</h3>'
+    + '<p class="muted">أي صورة أخرى تفيد: ضرر، زاوية أخرى، الداخل…</p>'
+    + '<div class="field"><input id="exNote" placeholder="ملاحظة للصور"></div>'
+    + '<button class="btn ghost" id="ex">+ إضافة صور أخرى</button>'
     + '<h3 style="margin-top:14px">مقتنيات المركبة (اختياري)</h3>'
     + '<p class="muted">إذا كان داخل المركبة أغراض، صوّرها هنا. يمكن الإضافة لاحقاً أيضاً.</p>'
     + '<div class="field"><input id="belNote" placeholder="ملاحظة قصيرة: حقيبة، أدوات، جوال…"></div>'
@@ -779,22 +791,26 @@ function renderIntakeFinal(V, dots){
     + (isDrv() ? '<div class="msg warn" style="margin-top:12px">بعد الإرسال يطابق الحارس البيانات والصور ويصوّر مكان المركبة في الحوش.</div>' : '')
     + '<div class="row" style="margin-top:12px"><button class="btn ghost grow" id="back">السابق</button><button class="btn ok grow" id="go">✓ تسجيل دخول</button></div></div>';
   loadPhotoUrls([]);
+  $('ex').onclick = function(){ pickPhoto(true).then(function(fs){
+    var note = $('exNote').value.trim();
+    Promise.all(fs.map(function(x){ return compressImage(x); })).then(function(bs){ bs.forEach(function(b){ IN.extras.push({kind:'extra', blob:b, blobUrl:URL.createObjectURL(b), note:note}); }); renderIntake(); });
+  }); };
   $('bel').onclick = function(){ pickPhoto(true).then(function(fs){
     var note = $('belNote').value.trim();
-    Promise.all(fs.map(compressImage)).then(function(bs){ bs.forEach(function(b){ IN.belongings.push({kind:'belongings', blob:b, blobUrl:URL.createObjectURL(b), note:note}); }); renderIntake(); });
+    Promise.all(fs.map(function(x){ return compressImage(x); })).then(function(bs){ bs.forEach(function(b){ IN.belongings.push({kind:'belongings', blob:b, blobUrl:URL.createObjectURL(b), note:note}); }); renderIntake(); });
   }); };
   $('back').onclick = function(){ IN.step -= isDrv() ? 2 : 1; renderIntake(); };
   $('go').onclick = function(){
     var btn = $('go'); btn.disabled = true; btn.textContent = 'جارٍ الإرسال…';
     var it = {client_ref: uuid(), type:'intake', label: d.plate || d.vin,
-      data: {site:d.site, plate:d.plate, vin:d.vin, impound_no:d.impound_no, source_place:d.source_place, driver_id:d.driver_id, taken_at: new Date(IN.photos.police_doc.taken_at).toISOString()},
+      data: {site:d.site, plate:d.plate, vin:d.vin, impound_no:d.impound_no, source_place:d.source_place, driver_id:d.driver_id, driver2_id:d.driver2_id, taken_at: new Date(IN.photos.police_doc.taken_at).toISOString()},
       newDriver: IN.newDriver,
       photos: photos.map(function(p){ return {kind:p.kind, blob:p.blob, lat:p.lat, lng:p.lng, accuracy:p.accuracy, note:p.note||''}; })};
     submitOp(it, function(res, queued){
       intakeReset(); DRIVERS = null;
-      if(queued){ $('view').innerHTML = '<div class="card center"><h2>حُفظ الإيواء على الجهاز</h2><p class="muted">لا يوجد اتصال الآن. سيُرسل تلقائياً عند عودة الشبكة، لا تحذف بيانات المتصفح.</p><p style="margin-top:14px"><a class="btn" href="#new">'+(isDrv()?'تصوير مركبة أخرى':'إيواء جديد')+'</a></p></div>'; }
-      else if(isDrv()){ $('view').innerHTML = '<div class="card center"><h2>✓ تم تسجيل المركبة باسمك</h2><p class="muted">رقم الملف <b class="mono">'+res.id+'</b>، بانتظار مطابقة الحارس وتصوير مكانها في الحوش.</p><p style="margin-top:14px"><a class="btn" href="#new">تصوير مركبة أخرى</a> <a class="btn ghost" href="#dq">استعلام مركبة</a></p></div>'; }
-      else { $('view').innerHTML = '<div class="card center"><h2>✓ تم تسجيل الدخول</h2><p class="muted">رقم الملف <b class="mono">'+res.id+'</b>، بانتظار مراجعة مدخل البيانات.</p><p style="margin-top:14px" class="row" style="justify-content:center"><a class="btn" href="#new">إيواء جديد</a> <a class="btn ghost" href="#v/'+res.id+'">فتح الملف</a></p></div>'; }
+      if(queued){ $('view').innerHTML = '<div class="card center"><h2>حُفظ الإيواء على الجهاز</h2><p class="muted">لا يوجد اتصال الآن. سيُرسل تلقائياً عند عودة الشبكة، لا تحذف بيانات المتصفح.</p><p style="margin-top:14px"><a class="btn" href="#new" onclick="go(\'#new\');return false">'+(isDrv()?'تصوير مركبة أخرى':'إيواء جديد')+'</a></p></div>'; }
+      else if(isDrv()){ $('view').innerHTML = '<div class="card center"><h2>✓ تم تسجيل المركبة باسمك</h2><p class="muted">رقم الملف <b class="mono">'+res.id+'</b>، بانتظار مطابقة الحارس وتصوير مكانها في الحوش.</p><p style="margin-top:14px"><a class="btn" href="#new" onclick="go(\'#new\');return false">تصوير مركبة أخرى</a> <a class="btn ghost" href="#dq">استعلام مركبة</a></p></div><div id="myIn"></div>'; myIntakesCard(); }
+      else { $('view').innerHTML = '<div class="card center"><h2>✓ تم تسجيل الدخول</h2><p class="muted">رقم الملف <b class="mono">'+res.id+'</b>، بانتظار مراجعة مدخل البيانات.</p><p style="margin-top:14px" class="row" style="justify-content:center"><a class="btn" href="#new" onclick="go(\'#new\');return false">إيواء جديد</a> <a class="btn ghost" href="#v/'+res.id+'">فتح الملف</a></p></div>'; }
     }).catch(function(e){ btn.disabled=false; btn.textContent='✓ تسجيل دخول'; $('msg').innerHTML = '<div class="msg err">'+esc(e.message)+'</div>'; });
   };
 }
@@ -811,7 +827,7 @@ function viewVehicle(V, p){
 }
 
 function renderVehicle(V, v){
-  var main = v.photos.filter(function(x){ return ['police_doc','front','back','right','left','vin','parking'].indexOf(x.kind) >= 0 && !x.movement_id && !x.replaced; });
+  var main = v.photos.filter(function(x){ return ['police_doc','front','back','right','left','vin','parking','extra'].indexOf(x.kind) >= 0 && !x.movement_id && !x.replaced; });
   var replaced = v.photos.filter(function(x){ return x.replaced; });
   var bel = v.photos.filter(function(x){ return x.kind === 'belongings'; });
   var mv = v.photos.filter(function(x){ return x.movement_id; });
@@ -832,13 +848,15 @@ function renderVehicle(V, v){
     + (v.guard_checked_at ? '<div class="muted">✓ طابقها الحارس <bdi>'+esc(v.guard_checked_by)+'</bdi> — <bdi>'+fmtDT(v.guard_checked_at)+'</bdi></div>'
        : '<div class="muted">⏳ بانتظار مطابقة الحارس وتصوير مكانها في الحوش</div>') + '</div>'
     + (!v.guard_checked_at && can('guard','dhahban') && atSite && v.status !== 7 ? '<a class="btn amber" href="#incoming/d'+v.id+'">مطابقة الآن</a>' : '') + '</div></div>';
+  if(v.status === 1 && can('guard','dhahban') && atSite && (!v.driver_intake || v.guard_checked_at))
+    h += '<div class="card"><div class="row"><div class="grow muted">التعديل متاح حتى يراجعها مدخل البيانات.</div><a class="btn ghost" href="#iedit/'+v.id+'">تعديل التسجيل / إضافة صور</a></div></div>';
   h += '<div class="grid2">' + (v.photos_hidden ? '<div class="card"><h3>الصور</h3><div class="muted">الصور غير متاحة لدور الاستقبال.</div></div>'
     : main.length || v.site !== 'archive' ? '<div class="card"><h3>الصور</h3>' + photoGrid(main) + '</div>' : '') + '<div class="card">';
   if(canEdit) h += editForm(v);
   else h += '<h3>البيانات</h3><dl class="kv">'
     + kv('رقم الإيواء', v.impound_no, true) + kv('اللوحة', v.plate) + kv('رقم الهيكل', v.vin, true)
     + kv('النوع', v.make_model) + kv('الموديل', v.model_year, true) + kv('اللون', v.color) + kv('التصنيف', v.vehicle_class)
-    + kv('الضابط الموقّع', v.officer_name) + kv('من أين أتت', v.source_place) + kv('السائق', v.driver && v.driver.name)
+    + kv('الضابط الموقّع', v.officer_name) + kv('من أين أتت', v.source_place) + kv('السائق', v.driver && v.driver.name) + kv('السائق الثاني', v.driver2 && v.driver2.name)
     + kv('سجّلها', v.created_by) + kv('راجعها', v.reviewed_by ? v.reviewed_by + ' — ' + fmtDT(v.reviewed_at) : '') + '</dl>';
   h += '</div></div>';
   if(can('reception','accountant') && v.site !== 'archive') h += '<div class="card" id="relCard"><h3>أمر الخروج</h3><div class="muted">جارٍ التحميل…</div></div>';
@@ -887,7 +905,7 @@ function renderVehicle(V, v){
   vehicleVouchers(v);
 }
 function kv(k, val, mono){ return (val === null || val === undefined || val === '') ? '' : '<dt>'+esc(k)+'</dt><dd'+(mono?' class="mono"':'')+'>'+esc(val)+'</dd>'; }
-function auditLabel(a){ return {intake:'تسجيل دخول',intake_driver:'تسجيل دخول من السائق',guard_check:'مطابقة الحارس وتصوير مكانها في الحوش',review:'مراجعة وحفظ',edit:'تعديل',belongings:'صور مقتنيات',transfer_send:'إرسال للنقل',transfer_receive:'استلام بعد النقل',
+function auditLabel(a){ return {intake:'تسجيل دخول',intake_driver:'تسجيل دخول من السائق',intake_edit:'تعديل التسجيل',guard_check:'مطابقة الحارس وتصوير مكانها في الحوش',review:'مراجعة وحفظ',edit:'تعديل',belongings:'صور مقتنيات',transfer_send:'إرسال للنقل',transfer_receive:'استلام بعد النقل',
   release_request:'إرسال المبلغ للصندوق',release_cancel:'إلغاء طلب أمر الخروج',payment:'سداد في الصندوق',exit_order:'أمر خروج',gate_exit:'خروج من البوابة',exit_prep:'تجهيز الحارس للمركبة',exit_void:'إلغاء أمر الخروج',exit_direct_invoice:'أمر خروج مباشر من فاتورة',exit_no_invoice:'أمر خروج بدون فاتورة',release_void:'إلغاء الطلب والفاتورة',
   handover_upload:'رفع نموذج تسليم المركبة',handover_override:'اعتماد المدير لنموذج التسليم',
   voucher_payment:'أمر صرف',voucher_receipt:'سند قبض',voucher_pay:'تنفيذ الصرف',voucher_cancel:'إلغاء سند',voucher_notes:'تعديل الملاحظات',voucher_staff_sign:'توقيع الموظف',voucher_party_sign:'توقيع الطرف الآخر'}[a] || a; }
@@ -964,7 +982,7 @@ function addBelongings(v){
   $('bPick').onclick = function(){
     pickPhoto(true).then(function(fs){ if(!fs.length) return;
       $('bPick').disabled = true; $('bPick').textContent = 'جارٍ الإرسال…';
-      Promise.all(fs.map(compressImage)).then(function(bs){
+      Promise.all(fs.map(function(x){ return compressImage(x); })).then(function(bs){
         var it = {client_ref:uuid(), type:'belongings', label:'مقتنيات '+(v.plate||v.id), data:{vehicle_id:v.id},
                   photos: bs.map(function(b){ return {kind:'belongings', blob:b, note:$('bNote').value.trim()}; })};
         return submitOp(it, function(res, queued){ toast(queued ? 'حُفظت على الجهاز وستُرسل عند عودة الاتصال' : '✓ أُضيفت صور المقتنيات'); viewVehicle($('view'), [v.id]); });
@@ -1061,45 +1079,66 @@ function guardChecksBadge(force){
   GCHK.at = Date.now();
   rpc('imp_guard_checks').then(function(r){ GCHK.n = r.length; draw(); }).catch(function(){});
 }
-function guardCheckView(V, id){
+/* شاشة واحدة لتعديل التسجيل ولمطابقة الحارس:
+   mode 'check': الحارس يطابق ما سجّله السائق ويصوّر مكانها في الحوش (إلزامي)
+   mode 'edit' : السائق أو الحارس يعدّل التسجيل ويضيف صوراً ما دامت المركبة بانتظار المراجعة */
+function guardCheckView(V, id){ return intakeEditView(V, id, 'check'); }
+function viewIntakeEdit(V, p){ return intakeEditView(V, parseInt(p[0],10), 'edit'); }
+function intakeEditView(V, id, mode){
+  var isChk = mode === 'check', back = isChk ? '#incoming' : (isDrv() ? '#new' : '#v/'+id);
   window._leave = function(){ gpsStop(); };
-  rpc('imp_vehicle', {p_id:id}).then(function(v){
-    if(!v.driver_intake) throw new Error('هذه المركبة لم يسجّلها سائق');
-    if(v.guard_checked_at){ V.innerHTML = '<div class="card center"><h2>✓ تمت مطابقتها</h2><p class="muted">طابقها '+esc(v.guard_checked_by)+' — '+fmtDT(v.guard_checked_at)+'</p><p style="margin-top:12px"><a class="btn" href="#v/'+v.id+'">فتح الملف</a> <a class="btn ghost" href="#incoming">رجوع</a></p></div>'; return; }
-    var cur = {}; v.photos.forEach(function(x){ if(!x.movement_id && !x.replaced && INTAKE_STEPS.some(function(st){ return st.kind===x.kind; })) cur[x.kind] = x; });
-    var f = {plate:v.plate||'', vin:v.vin||'', impound_no:v.impound_no||'', source_place:v.source_place||''};
-    var redo = {}, park = null, warn = '';
-    return loadPhotoUrls(Object.keys(cur).map(function(k){ return cur[k].path; })).catch(function(){}).then(function(){
-      function keep(){ ['plate','vin','impound_no','source_place'].forEach(function(k){ if($('g_'+k)) f[k] = $('g_'+k).value.trim(); }); }
+  V.innerHTML = '<div class="center muted">جارٍ التحميل…</div>';
+  Promise.all([rpc('imp_intake_get', {p_id:id}), loadDrivers().catch(function(){ return []; })]).then(function(rr){
+    var v = rr[0];
+    if(isChk && v.guard_checked_at){ V.innerHTML = '<div class="card center"><h2>✓ تمت مطابقتها</h2><p class="muted">طابقها <bdi>'+esc(v.guard_checked_by)+'</bdi> — <bdi>'+fmtDT(v.guard_checked_at)+'</bdi></p><p style="margin-top:12px"><a class="btn" href="#v/'+v.id+'">فتح الملف</a> <a class="btn ghost" href="#incoming">رجوع</a></p></div>'; return; }
+    if(!isChk && !v.can_edit){ V.innerHTML = '<div class="card center"><h2>لا يمكن التعديل</h2><p class="muted">تمت مراجعة هذه المركبة، والتعديل متاح فقط قبل المراجعة.</p><p style="margin-top:12px"><a class="btn ghost" href="'+back+'">رجوع</a></p></div>'; return; }
+    var cur = {}, oldExtra = [];
+    v.photos.forEach(function(x){ if(x.replaced) return; if(x.kind === 'extra') oldExtra.push(x); else if(INTAKE_STEPS.some(function(st){ return st.kind===x.kind; })) cur[x.kind] = x; });
+    var f = {plate:v.plate||'', vin:v.vin||'', impound_no:v.impound_no||'', source_place:v.source_place||'', driver2_id: v.driver2_id ? String(v.driver2_id) : ''};
+    var redo = {}, extra = [], park = null, warn = '';
+    return loadPhotoUrls(Object.keys(cur).map(function(k){ return cur[k].path; }).concat(oldExtra.map(function(x){ return x.path; }))).catch(function(){}).then(function(){
+      function keep(){ ['plate','vin','impound_no','source_place','driver2_id'].forEach(function(k){ if($('g_'+k)) f[k] = $('g_'+k).value.trim(); }); }
       function draw(){
-        if(location.hash !== '#incoming/d'+id) return;
+        if(location.hash !== (isChk ? '#incoming/d'+id : '#iedit/'+id)) return;
         if($('g_plate')) keep();
-        V.innerHTML = '<div class="card"><h2>مطابقة: '+esc(v.plate || ('هيكل '+v.vin))+'</h2><p class="muted">سجّلها السائق <b>'+esc(v.driver?v.driver.name:'')+'</b> في '+esc(v.site_name)+' — '+fmtDT(v.entry_at)
-          + '. طابق اللوحة ورقم الهيكل ورقم الإيواء مع المركبة والورقة، وصحّح ما يلزم.</p></div>'
+        var who = v.driver_intake ? 'سجّلها السائق <b>'+esc(v.driver?v.driver.name:'')+'</b>' : 'سُجّلت';
+        V.innerHTML = '<div class="card"><h2>'+(isChk?'مطابقة: ':'تعديل التسجيل: ')+esc(v.plate || ('هيكل '+v.vin))+'</h2><p class="muted">'+who+' في '+esc(v.site_name)+' — '+fmtDT(v.entry_at)
+          + (isChk ? '. طابق اللوحة ورقم الهيكل ورقم الإيواء مع المركبة والورقة، وصحّح ما يلزم.' : '. التعديل متاح حتى يراجعها مدخل البيانات.') + '</p></div>'
           + '<div class="card"><h3>البيانات</h3>'
           + '<div class="row"><div class="field grow"><label>رقم اللوحة</label><input id="g_plate" value="'+esc(f.plate)+'"></div>'
           + '<div class="field grow"><label>رقم الإيواء</label><input id="g_impound_no" class="mono" inputmode="numeric" value="'+esc(f.impound_no)+'"></div></div>'
           + '<div class="row"><div class="field grow"><label>رقم الهيكل</label><input id="g_vin" class="mono" style="text-transform:uppercase" value="'+esc(f.vin)+'"></div>'
-          + '<div class="field grow"><label>من أين أتت</label><input id="g_source_place" value="'+esc(f.source_place)+'"></div></div><div id="gWarn">'+warn+'</div></div>'
-          + '<div class="card"><h3>صور السائق</h3><p class="muted" style="margin-bottom:8px">إذا كانت صورة غير واضحة اضغط «صورة أوضح» وصوّرها من جديد. الصورة القديمة تُحفظ في الملف.</p><div class="photos">'
+          + '<div class="field grow"><label>من أين أتت</label><input id="g_source_place" value="'+esc(f.source_place)+'"></div></div>'
+          + '<div class="field"><label>سائق ثانٍ شارك في النقل (اختياري)</label>'+driver2Select('g_driver2_id', f.driver2_id, v.driver_id)+'</div>'
+          + '<div id="gWarn">'+warn+'</div></div>'
+          + '<div class="card"><h3>الصور</h3><p class="muted" style="margin-bottom:8px">إذا كانت صورة غير واضحة اضغط «صورة أوضح» وصوّرها من جديد. الصورة القديمة تُحفظ في الملف.</p><div class="photos">'
           + INTAKE_STEPS.map(function(st){
               var o = cur[st.kind], nw = redo[st.kind], u = nw ? nw.blobUrl : (o ? (urlCache[o.path]||'') : '');
               return '<div><div class="ph"'+(u?' data-src="'+esc(u)+'" data-cap="'+esc(KIND[st.kind])+'" onclick="openPh(this)"':'')+'>' + (u ? '<img src="'+esc(u)+'" alt="">' : '<div class="muted" style="padding:30px 6px;text-align:center">لا توجد صورة</div>')
                 + '<span>'+esc(KIND[st.kind])+(nw?' — جديدة ✓':'')+'</span></div>'
                 + '<button class="btn '+(nw?'ghost':'amber')+'" style="width:100%;margin-top:4px;padding:6px 4px;font-size:13px" data-redo="'+st.kind+'">'+(nw?'تراجع عن الجديدة':'📷 صورة أوضح')+'</button></div>';
-            }).join('') + '</div></div>'
-          + '<div class="card step"><h3>صوّر المركبة في مكانها في الحوش *</h3><p class="muted" style="margin-bottom:10px">تُحفظ الصورة مع إحداثيات المكان، ويظهر الموقع على الخريطة في ملف المركبة.</p><div id="gBox">' + gpsBox() + '</div>'
-          + (park ? '<img class="preview" src="'+park.blobUrl+'" alt=""><div class="msg ok">حُفظ الموقع بدقة <span class="mono">'+park.accuracy+' م</span></div>' : '')
-          + '<button class="btn big '+(park?'ghost':'')+'" id="gCap" '+(gpsGood()?'':'disabled')+'>'+(park?'إعادة التصوير':'📷 التقاط الصورة')+'</button></div>'
-          + '<div class="card"><button class="btn ok big" id="gGo" '+(park?'':'disabled')+'>✓ تمت المطابقة</button><div id="gMsg"></div></div>';
+            }).join('') + '</div>'
+          + '<h3 style="margin-top:14px">صور إضافية</h3>'
+          + (oldExtra.length || extra.length ? photoGrid(oldExtra.concat(extra)) : '<div class="muted">لا توجد صور إضافية</div>')
+          + (extra.length ? '<button class="btn ghost" style="margin-top:6px" id="gExUndo">حذف الصور الإضافية الجديدة ('+extra.length+')</button>' : '')
+          + '<div class="field" style="margin-top:10px"><input id="gExNote" placeholder="ملاحظة للصور: ضرر في الباب، الإطار، الداخل…"></div>'
+          + '<button class="btn ghost" id="gEx">+ إضافة صور أخرى</button></div>'
+          + (isChk ? '<div class="card step"><h3>صوّر المركبة في مكانها في الحوش *</h3><p class="muted" style="margin-bottom:10px">تُحفظ الصورة مع إحداثيات المكان، ويظهر الموقع على الخريطة في ملف المركبة.</p><div id="gBox">' + gpsBox() + '</div>'
+            + (park ? '<img class="preview" src="'+park.blobUrl+'" alt=""><div class="msg ok">حُفظ الموقع بدقة <span class="mono">'+park.accuracy+' م</span></div>' : '')
+            + '<button class="btn big '+(park?'ghost':'')+'" id="gCap" '+(gpsGood()?'':'disabled')+'>'+(park?'إعادة التصوير':'📷 التقاط الصورة')+'</button></div>' : '')
+          + '<div class="card"><div class="row">'+(isChk?'':'<a class="btn ghost grow" href="'+back+'">إلغاء</a>')+'<button class="btn ok big grow" id="gGo" '+(!isChk||park?'':'disabled')+'>'+(isChk?'✓ تمت المطابقة':'✓ حفظ التعديل')+'</button></div><div id="gMsg"></div></div>';
         ['g_plate','g_vin','g_impound_no'].forEach(function(k){ $(k).onblur = chk; });
         [].forEach.call(V.querySelectorAll('[data-redo]'), function(b){ b.onclick = function(){
           var k = b.getAttribute('data-redo');
           if(redo[k]){ delete redo[k]; draw(); return; }
-          pickPhoto(false).then(function(fs){ if(!fs.length) return; compressImage(fs[0]).then(function(bl){ redo[k] = {kind:k, blob:bl, blobUrl:URL.createObjectURL(bl), note:'صورة أوضح من الحارس'}; draw(); })
+          pickPhoto(false).then(function(fs){ if(!fs.length) return; compressImage(fs[0]).then(function(bl){ redo[k] = {kind:k, blob:bl, blobUrl:URL.createObjectURL(bl), note:'صورة أوضح'}; draw(); })
             .catch(function(){ toast('تعذّر قراءة الصورة، حاول مرة أخرى'); }); });
         }; });
-        $('gCap').onclick = function(){
+        $('gEx').onclick = function(){ var note = $('gExNote').value.trim(); pickPhoto(true).then(function(fs){ if(!fs.length) return;
+          Promise.all(fs.map(function(x){ return compressImage(x); })).then(function(bs){ bs.forEach(function(bl){ extra.push({kind:'extra', blob:bl, blobUrl:URL.createObjectURL(bl), note:note}); }); draw(); })
+            .catch(function(){ toast('تعذّر قراءة الصورة، حاول مرة أخرى'); }); }); };
+        if($('gExUndo')) $('gExUndo').onclick = function(){ extra = []; draw(); };
+        if($('gCap')) $('gCap').onclick = function(){
           var fix = Object.assign({}, gps.fix);
           pickPhoto(false).then(function(fs){ if(!fs.length) return;
             if(gps.fix && gps.fix.accuracy < fix.accuracy) fix = Object.assign({}, gps.fix);
@@ -1110,14 +1149,14 @@ function guardCheckView(V, id){
         $('gGo').onclick = function(){
           keep();
           if(!f.plate && f.vin.replace(/\s/g,'').length < 5){ toast('اكتب رقم اللوحة أو رقم الهيكل', 3500); return; }
-          var btn = $('gGo'); btn.disabled = true; btn.textContent = 'جارٍ الإرسال…';
-          var it = {client_ref: uuid(), type:'guard_check', label:'مطابقة '+(f.plate||f.vin),
-            data:{vehicle_id:v.id, fields:{plate:f.plate, vin:f.vin.toUpperCase(), impound_no:f.impound_no, source_place:f.source_place}},
-            photos:[park].concat(Object.keys(redo).map(function(k){ return redo[k]; })).map(function(p){ return {kind:p.kind, blob:p.blob, lat:p.lat, lng:p.lng, accuracy:p.accuracy, note:p.note||''}; })};
+          var btn = $('gGo'), lbl = btn.textContent; btn.disabled = true; btn.textContent = 'جارٍ الإرسال…';
+          var it = {client_ref: uuid(), type: isChk ? 'guard_check' : 'intake_edit', label:(isChk?'مطابقة ':'تعديل ')+(f.plate||f.vin),
+            data:{vehicle_id:v.id, fields:{plate:f.plate, vin:f.vin.toUpperCase(), impound_no:f.impound_no, source_place:f.source_place, driver2_id:f.driver2_id}},
+            photos:(park?[park]:[]).concat(Object.keys(redo).map(function(k){ return redo[k]; })).concat(extra).map(function(p){ return {kind:p.kind, blob:p.blob, lat:p.lat, lng:p.lng, accuracy:p.accuracy, note:p.note||''}; })};
           submitOp(it, function(res, queued){ gpsStop(); GCHK.at = 0;
-            toast(queued ? 'حُفظت المطابقة وستُرسل عند عودة الاتصال' : '✓ تمت المطابقة وحُفظ مكان المركبة');
-            go(queued ? '#incoming' : '#v/'+v.id); })
-          .catch(function(e){ btn.disabled = false; btn.textContent = '✓ تمت المطابقة'; $('gMsg').innerHTML = '<div class="msg err">'+esc(e.message)+'</div>'; });
+            toast(queued ? 'حُفظ على الجهاز وسيُرسل عند عودة الاتصال' : (isChk ? '✓ تمت المطابقة وحُفظ مكان المركبة' : '✓ حُفظ التعديل'));
+            go(queued || isDrv() ? back : '#v/'+v.id); })
+          .catch(function(e){ btn.disabled = false; btn.textContent = lbl; $('gMsg').innerHTML = '<div class="msg err">'+esc(e.message)+'</div>'; });
         };
       }
       function chk(){
@@ -1128,10 +1167,30 @@ function guardCheckView(V, id){
         }).catch(function(){});
       }
       // تحديث الموقع لا يعيد رسم الشاشة حتى لا يقطع الكتابة في الحقول
-      function tick(){ if(location.hash !== '#incoming/d'+id || !$('gBox')) return; $('gBox').innerHTML = gpsBox(); $('gCap').disabled = !gpsGood(); }
-      draw(); gpsStart(tick);
+      function tick(){ if(!$('gBox')) return; $('gBox').innerHTML = gpsBox(); $('gCap').disabled = !gpsGood(); }
+      draw(); if(isChk) gpsStart(tick);
     });
   }).catch(function(e){ fail(V,e); });
+}
+/* السائق الثاني: سائقو المؤسسة (والسائقون من الخارج للحارس)، بدون السائق الأول */
+function driver2Select(sid, cur, exclude){
+  var d = (DRIVERS||[]).filter(function(x){ return String(x.id) !== String(exclude||''); });
+  var opt = function(x){ return '<option value="'+x.id+'"'+(String(x.id)===String(cur)?' selected':'')+'>'+esc(x.name)+(x.phone?' — '+esc(x.phone):'')+'</option>'; };
+  var ext = d.filter(function(x){ return x.kind==='external'; });
+  return '<select id="'+sid+'"><option value="">— لا يوجد —</option><optgroup label="سائقو المؤسسة">' + d.filter(function(x){ return x.kind==='internal'; }).map(opt).join('') + '</optgroup>'
+    + (ext.length ? '<optgroup label="من خارج المؤسسة">' + ext.map(opt).join('') + '</optgroup>' : '') + '</select>';
+}
+
+/* تسجيلاتي الأخيرة: تظهر أعلى «تصوير مركبة» / «إيواء جديد» مع زر التعديل قبل المراجعة */
+function myIntakesCard(){
+  rpc('imp_my_intakes').then(function(r){
+    var box = $('myIn'); if(!box || !r.length) return;
+    box.innerHTML = '<div class="card"><h3>آخر ما سجّلته</h3><ul class="list">' + r.map(function(x){
+      var st = x.status !== 1 ? '<span class="tag s2">تمت المراجعة</span>' : x.driver_intake && !x.guard_checked_at ? '<span class="tag s1">بانتظار مطابقة الحارس</span>' : '<span class="tag s1">بانتظار المراجعة</span>';
+      return '<li><div class="grow"><div class="t">'+esc(x.plate || ('هيكل '+x.vin))+' '+st+'</div><div class="s">'+esc(x.site_name)+' · '+fmtDT(x.entry_at)
+        + (x.impound_no?' · إيواء <span class="mono">'+esc(x.impound_no)+'</span>':'') + (x.driver2?' · مع '+esc(x.driver2):'')+'</div></div>'
+        + (x.can_edit ? '<a class="btn ghost" style="padding:6px 12px" href="#iedit/'+x.id+'">تعديل / صور</a>' : '') + '</li>'; }).join('') + '</ul></div>';
+  }).catch(function(){});
 }
 
 /* ================= أمر الخروج: الاستقبال ← الصندوق ← الحارس ================= */
@@ -2975,7 +3034,7 @@ function showLogin(msg){
   rpc('imp_session').then(function(s){
     ME = s; ME.all_sites.forEach(function(x){ SITES[x.code] = x.name; });
     $('whoName').textContent = s.name; $('roleName').textContent = ROLE_NAMES[s.role] || s.role;
-    if(s.role === 'driver' && !/^#(acct|daNew|outbox|dq|new|my)/.test(location.hash)) location.replace('#acct');
+    if(s.role === 'driver' && !/^#(acct|daNew|outbox|dq|new|my|iedit)/.test(location.hash)) location.replace('#acct');
     route(); processOutbox();
   }).catch(function(e){
     if(/NO_ACCESS/.test(e.code||'')) showLogin('ليست لك صلاحية في نظام الإيواء بعد');
