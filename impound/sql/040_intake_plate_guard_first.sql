@@ -6,7 +6,30 @@
 --    أو تعديل الصور. (imp_intake يحفظ اللوحة من قبل، والتعديل هنا لا يمسح الهيكل ورقم الإيواء.)
 -- 2) ما سجّله السائق لا يظهر لمدخل البيانات في «المراجعة» ولا يُحسب «بانتظار المراجعة»
 --    حتى يطابقه الحارس، والخادم يرفض مراجعته قبل المطابقة.
+-- 3) السائق الثاني من خارج المؤسسة دائماً: يُكتب اسمه (driver2_name) بدل الاختيار من القائمة.
+--    يُربط بسائق خارجي بنفس الاسم إن وُجد، وإلا يُضاف سائق خارجي جديد.
 -- =====================================================================
+
+-- ---------- السائق الثاني بالاسم المكتوب (ويبقى driver2_id للتوافق مع العمليات المحفوظة على الأجهزة) ----------
+create or replace function public.imp_driver2_from(p_data jsonb, p_driver1 bigint) returns bigint
+language plpgsql security definer set search_path = public as $$
+declare d bigint; nm text := regexp_replace(btrim(coalesce(p_data->>'driver2_name','')), '\s+', ' ', 'g');
+begin
+  if p_data ? 'driver2_name' then
+    if nm = '' then return null; end if;
+    select id into d from imp_drivers where active and kind = 'external' and lower(name) = lower(nm) order by id limit 1;
+    if d is null then
+      insert into imp_drivers(kind, name) values ('external', nm) returning id into d;
+    end if;
+    if d is not distinct from p_driver1 then return null; end if;
+    return d;
+  end if;
+  d := nullif(p_data->>'driver2_id','')::bigint;
+  if d is null or d is not distinct from p_driver1 then return null; end if;
+  if not exists (select 1 from imp_drivers where id = d and active) then raise exception 'السائق الثاني غير موجود'; end if;
+  return d;
+end $$;
+revoke all on function public.imp_driver2_from(jsonb, bigint) from public, anon, authenticated;
 
 -- هل المركبة بانتظار مطابقة الحارس؟
 create or replace function public.imp_wait_guard(v public.imp_vehicles) returns boolean
@@ -48,7 +71,7 @@ begin
     vin = case when has_vin then vn else vin end,
     impound_no = case when has_vin then ino else impound_no end,
     source_place = coalesce(nullif(btrim(p_data->>'source_place'),''), source_place),
-    driver2_id = case when p_data ? 'driver2_id' then public.imp_driver2_from(p_data, v.driver_id) else driver2_id end,
+    driver2_id = case when p_data ? 'driver2_id' or p_data ? 'driver2_name' then public.imp_driver2_from(p_data, v.driver_id) else driver2_id end,
     has_belongings = has_belongings or nb > 0,
     updated_by = s.username, updated_at = now()
   where id = v.id returning * into n;
@@ -121,7 +144,7 @@ begin
     vehicle_class=coalesce(p_data->>'vehicle_class',''), officer_name=coalesce(p_data->>'officer_name',''),
     source_place=coalesce(p_data->>'source_place',source_place), notes=coalesce(p_data->>'notes',notes),
     driver_id=coalesce(nullif(p_data->>'driver_id','')::bigint, driver_id),
-    driver2_id=case when p_data ? 'driver2_id'
+    driver2_id=case when p_data ? 'driver2_id' or p_data ? 'driver2_name'
                     then public.imp_driver2_from(p_data, coalesce(nullif(p_data->>'driver_id','')::bigint, driver_id)) else driver2_id end,
     status=case when status=1 then 2 else status end,
     reviewed_by=case when status=1 then s.username else reviewed_by end,
