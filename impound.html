@@ -107,6 +107,9 @@ main{max-width:980px;margin:0 auto;padding:16px}
 .shot .slot b{font-size:26px}.shot .slot span{font-size:12.5px}
 .shot .slot.has{border-style:solid;border-color:#1d7a46;background:#000}
 .shot .slot img{width:100%;height:100%;object-fit:cover}
+.shot .slot.has{position:relative;cursor:zoom-in}
+.shot .slot .zm{position:absolute;bottom:5px;left:5px;background:rgba(0,0,0,.6);color:#fff;font-size:11.5px;padding:2px 7px;border-radius:6px}
+img.preview,#hoShot img,#daPh .ph img{cursor:zoom-in}
 .exs{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
 .exc{border:1px solid var(--line);border-radius:10px;background:#fff;padding:6px;text-align:center;font-family:inherit}
 .exc svg{width:100%;aspect-ratio:4/3;border-radius:7px;display:block}
@@ -743,15 +746,24 @@ function extraFrom(cat, blob, note){
 function shotRow(sample, title, hint, url, slotId, extraBtns){
   return '<div class="shot"><div class="ex">'+SAMPLE[sample]()+'<span>مثال</span></div>'
     + '<div class="cap"><div class="t">'+esc(title)+'</div>'+(hint?'<div class="s">'+esc(hint)+'</div>':'')
-    + '<div class="slot '+(url?'has':'')+'" '+(slotId?'id="'+slotId+'"':'')+'>' + (url ? '<img src="'+esc(url)+'" alt="">' : '<b>📷</b><span>اضغط للتصوير بالكاميرا</span>') + '</div>'
+    + '<div class="slot '+(url?'has':'')+'" '+(slotId?'id="'+slotId+'"':(url?'onclick="viewSlot(this)"':''))+' data-cap="'+esc(title)+'">' + (url ? '<img src="'+esc(url)+'" alt=""><span class="zm">🔍 اضغط للعرض</span>' : '<b>📷</b><span>اضغط للتصوير بالكاميرا</span>') + '</div>'
     + (slotId ? '<div class="row" style="gap:6px;margin-top:4px"><button class="btn ghost grow" style="padding:5px 6px;font-size:13px" id="cm_'+slotId+'">📷 '+(url?'إعادة بالكاميرا':'الكاميرا')+'</button>'
         + '<button class="btn ghost grow" style="padding:5px 6px;font-size:13px" id="dv_'+slotId+'">🖼 من الجهاز</button></div>' : '')
     + (extraBtns||'') + '</div></div>';
 }
-/* الصورة تُلتقط بالكاميرا (الضغط على الإطار أو زر الكاميرا) أو تُرفع من الجهاز */
+/* عرض الصورة الملتقطة بحجم كامل */
+function viewImg(src, cap){ if(!src) return; $('ovImg').src = src; $('ovCap').textContent = cap || ''; $('ov').classList.add('on'); }
+function viewSlot(el){ var i = el.querySelector('img'); if(i) viewImg(i.src, el.getAttribute('data-cap')); }
+/* معاينات الصور الأخرى (النقل، الاستلام، نموذج التسليم، الفواتير) تُعرض بالضغط عليها */
+document.addEventListener('click', function(e){
+  var t = e.target; if(!t || t.tagName !== 'IMG' || !t.matches('img.preview, #hoShot img, #daPh .ph img')) return;
+  viewImg(t.src, '');
+});
+/* الصورة تُلتقط بالكاميرا (الضغط على الإطار الفارغ أو زر الكاميرا) أو تُرفع من الجهاز.
+   إن كانت الصورة ملتقطة فالضغط على الإطار يعرضها ولا يفتح الكاميرا، وإعادة التصوير من الزرين */
 function bindShot(id, fn){
   if(!$(id)) return;
-  $(id).onclick = function(){ fn('camera'); };
+  $(id).onclick = function(){ if($(id).classList.contains('has')) viewSlot($(id)); else fn('camera'); };
   $('cm_'+id).onclick = function(){ fn('camera'); };
   $('dv_'+id).onclick = function(){ fn('device'); };
 }
