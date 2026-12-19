@@ -895,7 +895,7 @@ function renderVehicle(V, v){
   var last = v.photos.filter(function(x){ return x.lat && (x.kind==='parking' || x.kind==='transfer_in'); }).pop();
   // ما سجّله السائق يذهب للحارس أولاً، ولا يراجعه مدخل البيانات حتى يطابقه الحارس
   var waitGuard = v.driver_intake && !v.guard_checked_at && v.status === 1;
-  var canEdit = can('data_entry') && v.status !== 7 && !waitGuard;
+  var canEdit = can('data_entry','accountant') && v.status !== 7 && !waitGuard;  // المحاسب يعدّل البيانات كاملة مثل مدخل البيانات
   var atSite = ME.role==='manager' || ME.sites.indexOf(v.site) >= 0;
   var inside = [1,2,4,5,6].indexOf(v.status) >= 0;
   var h = '<div class="card"><div class="row"><div class="grow"><h2 style="margin:0">'+esc(vehName(v))+' '+statusTag(v.status)
@@ -905,7 +905,9 @@ function renderVehicle(V, v){
 
   if(v.location) h += '<div class="card"><h3>موقع المركبة</h3><dl class="kv">' + kv('الموقع', v.site_name) + kv('المربع', v.location.bay)
     + (v.location.lat ? kv('الإحداثيات', v.location.lat.toFixed(6)+', '+v.location.lng.toFixed(6), true) + kv('سُجّل', fmtDT(v.location.at)) : kv('الإحداثيات', 'لم تُسجل إحداثيات لهذه المركبة'))
-    + '</dl>' + (v.location.lat ? '<a class="btn" style="margin-top:10px" target="_blank" rel="noopener" href="'+mapUrl(v.location)+'">📍 فتح مكانها على الخريطة</a>' : '') + '</div>';
+    + (v.location.manual_by ? kv('عدّلها', v.location.manual_by) : '')
+    + '</dl><div class="row" style="margin-top:10px">' + (v.location.lat ? '<a class="btn" target="_blank" rel="noopener" href="'+mapUrl(v.location)+'">📍 فتح مكانها على الخريطة</a>' : '')
+    + (canLocEdit(v) ? '<button class="btn ghost" id="locOpen">✎ تعديل الموقع</button>' : '') + '</div><div id="locBox"></div></div>';
   if(v.driver_intake) h += '<div class="card"><div class="row"><div class="grow"><h3 style="margin:0">سجّلها السائق '+esc(v.driver ? v.driver.name : '')+'</h3>'
     + (v.guard_checked_at ? '<div class="muted">✓ طابقها الحارس <bdi>'+esc(v.guard_checked_by)+'</bdi> — <bdi>'+fmtDT(v.guard_checked_at)+'</bdi></div>'
        : '<div class="muted">⏳ بانتظار مطابقة الحارس وتصوير مكانها في الحوش</div>') + '</div>'
@@ -915,7 +917,7 @@ function renderVehicle(V, v){
   h += '<div class="grid2">' + (v.photos_hidden ? '<div class="card"><h3>الصور</h3><div class="muted">الصور غير متاحة لدور الاستقبال.</div></div>'
     : main.length || v.site !== 'archive' ? '<div class="card"><h3>الصور</h3>' + photoGrid(main) + '</div>' : '') + '<div class="card">';
   if(canEdit) h += editForm(v);
-  else h += (waitGuard && can('data_entry') ? '<div class="msg warn" style="margin-bottom:10px">سجّلها السائق وهي بانتظار مطابقة الحارس. تظهر لك للمراجعة بعد أن يطابقها الحارس.</div>' : '') + '<h3>البيانات</h3><dl class="kv">'
+  else h += (waitGuard && can('data_entry','accountant') ? '<div class="msg warn" style="margin-bottom:10px">سجّلها السائق وهي بانتظار مطابقة الحارس. تظهر لك للمراجعة بعد أن يطابقها الحارس.</div>' : '') + '<h3>البيانات</h3><dl class="kv">'
     + kv('رقم الإيواء', v.impound_no, true) + kv('اللوحة', v.plate) + kv('رقم الهيكل', v.vin, true)
     + kv('النوع', v.make_model) + kv('الموديل', v.model_year, true) + kv('اللون', v.color) + kv('التصنيف', v.vehicle_class)
     + kv('الضابط الموقّع', v.officer_name) + kv('من أين أتت', v.source_place) + kv('السائق', v.driver && v.driver.name) + kv('السائق الثاني', v.driver2 && v.driver2.name)
@@ -966,8 +968,39 @@ function renderVehicle(V, v){
   if($('addBel')) $('addBel').onclick = function(){ addBelongings(v); };
   if($('trOpen')) $('trOpen').onclick = function(){ openTransfer(v); };
   if($('vDel')) $('vDel').onclick = function(){ deleteVehicle(v, $('vDel')); };
+  if($('locOpen')) $('locOpen').onclick = function(){ openLocEdit(v); };
   if($('relCard')) releaseCard(v);
   vehicleVouchers(v);
+}
+/* تعديل موقع المركبة (الحوش والمربع والإحداثيات): المحاسب والمدير */
+function canLocEdit(v){ return can('accountant') && v.status !== 7 && v.site !== 'archive'; }
+function parseCoords(t){
+  var m = /(-?\d{1,3}\.\d+)\s*[,،]\s*(-?\d{1,3}\.\d+)/.exec(String(t||''));
+  return m ? {lat:parseFloat(m[1]), lng:parseFloat(m[2])} : null;
+}
+function openLocEdit(v){
+  var l = v.location || {}, moving = v.status === 3;
+  var opts = ME.all_sites.filter(function(s){ return s.active || s.code === v.site; })
+    .map(function(s){ return '<option value="'+s.code+'"'+(s.code===v.site?' selected':'')+'>'+esc(s.name)+'</option>'; }).join('');
+  $('locOpen').style.display = 'none';
+  $('locBox').innerHTML = '<div style="margin-top:12px">'
+    + '<div class="row"><div class="field grow"><label>الموقع</label><select id="lSite"'+(moving?' disabled':'')+'>'+opts+'</select>'
+    + (moving ? '<div class="hint">المركبة في النقل الآن، يتغيّر الموقع بعد استلامها</div>' : '') + '</div>'
+    + '<div class="grow">'+fld('lBay','المربع', l.bay||'')+'</div></div>'
+    + '<div class="field"><label>الإحداثيات (اختياري)</label><input id="lCoord" class="mono" dir="ltr" placeholder="21.4858, 39.1925 أو رابط خرائط جوجل" value="'+(l.lat ? esc(l.lat+', '+l.lng) : '')+'">'
+    + '<div class="hint">الصق رابط المكان من خرائط جوجل أو اكتب خط العرض وخط الطول.</div></div>'
+    + '<div class="row"><button class="btn ok grow" id="lSave">حفظ الموقع</button><button class="btn ghost" id="lCancel">إلغاء</button></div><div id="lMsg"></div></div>';
+  $('lCancel').onclick = function(){ $('locBox').innerHTML = ''; $('locOpen').style.display = ''; };
+  $('lSave').onclick = function(){
+    var ct = $('lCoord').value.trim(), c = parseCoords(ct), old = l.lat ? l.lat+', '+l.lng : '';
+    if(ct && !c){ $('lMsg').innerHTML = '<div class="msg err">لم أتعرّف على الإحداثيات. اكتبها هكذا: 21.4858, 39.1925</div>'; return; }
+    var same = c && l.lat && Math.abs(c.lat-l.lat) < 1e-7 && Math.abs(c.lng-l.lng) < 1e-7;
+    var b = $('lSave'); b.disabled = true;
+    rpc('imp_vehicle_set_location', {p_id:v.id, p_site:$('lSite').value, p_bay:$('lBay').value,
+        p_lat: c && !same ? c.lat : null, p_lng: c && !same ? c.lng : null, p_clear_coords: !ct && !!old && !!l.manual_by})
+    .then(function(r){ toast(r.changed ? '✓ حُفظ الموقع' : 'لم يتغيّر شيء'); viewVehicle($('view'), [v.id]); })
+    .catch(function(e){ b.disabled = false; $('lMsg').innerHTML = '<div class="msg err">'+esc(e.message)+'</div>'; });
+  };
 }
 /* حذف ملف المركبة قبل المراجعة: مدخل البيانات والمدير، والحارس وموظف ذهبان في موقعهم */
 function canDelVehicle(v, atSite){ return v.status === 1 && (can('data_entry') || (can('guard','dhahban') && atSite)); }
@@ -985,10 +1018,10 @@ function deleteVehicle(v, btn){
 function kv(k, val, mono){ return (val === null || val === undefined || val === '') ? '' : '<dt>'+esc(k)+'</dt><dd'+(mono?' class="mono"':'')+'>'+esc(val)+'</dd>'; }
 function auditLabel(a){ return {intake:'تسجيل دخول',intake_driver:'تسجيل دخول من السائق',intake_edit:'تعديل التسجيل',guard_check:'مطابقة الحارس وتصوير مكانها في الحوش',review:'مراجعة وحفظ',edit:'تعديل',belongings:'صور مقتنيات',transfer_send:'إرسال للنقل',transfer_receive:'استلام بعد النقل',
   release_request:'إرسال المبلغ للصندوق',release_cancel:'إلغاء طلب أمر الخروج',payment:'سداد في الصندوق',exit_order:'أمر خروج',gate_exit:'خروج من البوابة',exit_prep:'تجهيز الحارس للمركبة',exit_void:'إلغاء أمر الخروج',exit_direct_invoice:'أمر خروج مباشر من فاتورة',exit_no_invoice:'أمر خروج بدون فاتورة',release_void:'إلغاء الطلب والفاتورة',
-  handover_upload:'رفع نموذج تسليم المركبة',vehicle_delete:'حذف ملف المركبة',handover_override:'اعتماد المدير لنموذج التسليم',
+  handover_upload:'رفع نموذج تسليم المركبة',location_edit:'تعديل موقع المركبة',vehicle_delete:'حذف ملف المركبة',handover_override:'اعتماد المدير لنموذج التسليم',
   voucher_payment:'أمر صرف',voucher_receipt:'سند قبض',voucher_pay:'تنفيذ الصرف',voucher_cancel:'إلغاء سند',voucher_notes:'تعديل الملاحظات',voucher_staff_sign:'توقيع الموظف',voucher_party_sign:'توقيع الطرف الآخر'}[a] || a; }
 function auditText(a){
-  if(a.action==='review' || a.action==='edit'){ var c=a.changes||{}; return Object.keys(c).filter(function(k){return k!=='status';}).map(function(k){ return k+': '+(c[k][0]===null||c[k][0]===''?'—':c[k][0])+' ← '+(c[k][1]===null||c[k][1]===''?'—':c[k][1]); }).join(' | '); }
+  if(a.action==='review' || a.action==='edit' || a.action==='location_edit'){ var c=a.changes||{}; return Object.keys(c).filter(function(k){return k!=='status';}).map(function(k){ return k+': '+(c[k][0]===null||c[k][0]===''?'—':c[k][0])+' ← '+(c[k][1]===null||c[k][1]===''?'—':c[k][1]); }).join(' | '); }
   if(a.action==='transfer_send') return SITES[a.changes.from]+' → '+SITES[a.changes.to];
   if(a.action==='release_request') return money(a.changes.amount)+' ر.س'+(a.changes.customer?' — '+a.changes.customer:'');
   if(a.action==='release_cancel') return a.changes.reason||'';
