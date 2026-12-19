@@ -512,7 +512,7 @@ function tabs(){
   if(can('reception','accountant')) t.push(['#release','أمر الخروج']);
   if(can('accountant')) t.push(['#cashier','الصندوق']);
   t.push(['#list','المركبات']);
-  if(!can('reception')) t.push(['#drivers','السائقون']);  // السائقون والتقارير مخفية عن الاستقبال
+  if(!can('reception') && ME.role !== 'guard') t.push(['#drivers','السائقون']);  // السائقون مخفية عن الاستقبال والحارس
   if(can('accountant')) t.push(['#accounts','حسابات السائقين']);
   if(can('accountant','dhahban')) t.push(['#vouchers','السندات']);
   if(can('accountant')) t.push(['#quotes','عروض الأسعار']);
@@ -2095,7 +2095,7 @@ function viewGate(V, p){
 
 /* ================= السائقون ================= */
 function viewDrivers(V){
-  if(ME.role === 'reception') return fail(V, new Error('ليست لديك صلاحية على السائقين'));
+  if(ME.role === 'reception' || ME.role === 'guard') return fail(V, new Error('ليست لديك صلاحية على السائقين'));
   V.innerHTML = '<div class="center muted">جارٍ التحميل…</div>';
   loadDrivers(true).then(function(d){
     var canInt = can('accountant','data_entry');
