@@ -252,16 +252,20 @@ var GPS_MAX_M = 10;
 
 var ROLE_NAMES = {manager:'المدير',guard:'حارس الإيواء',data_entry:'مدخل البيانات',reception:'الاستقبال',accountant:'المحاسب',dhahban:'موظف ذهبان',driver:'سائق'};
 var STATUS = {1:'بانتظار المراجعة',2:'مكتملة البيانات',3:'في النقل',4:'طلب أمر خروج',5:'مدفوعة',6:'إذن منتهٍ',7:'خرجت'};
-var KIND = {police_doc:'ورقة الإيواء',front:'الأمام',back:'الخلف',right:'الجانب الأيمن',left:'الجانب الأيسر',vin:'رقم الهيكل',
+var KIND = {police_doc:'ورقة الإيواء',booking_form:'نموذج الحجز',front:'الأمام',back:'الخلف',right:'الجانب الأيمن',left:'الجانب الأيسر',vin:'رقم الهيكل',
             parking:'في مكانها',extra:'صورة إضافية',belongings:'مقتنيات',transfer_out:'خروج للنقل',transfer_in:'استلام بعد النقل',archive:'أرشيف',invoice:'فاتورة'};
 var INTAKE_STEPS = [
   {kind:'police_doc', title:'ورقة الإيواء الموقّعة من الشرطة', hint:'صوّر الورقة كاملة وواضحة'},
+  {kind:'booking_form', title:'نموذج الحجز (اختياري)', hint:'الورقة الثانية المرفقة مع الإيواء إن وُجدت', optional:true},
   {kind:'front', title:'المركبة من الأمام', hint:'يجب أن تظهر اللوحة'},
   {kind:'back',  title:'المركبة من الخلف', hint:'يجب أن تظهر اللوحة'},
   {kind:'right', title:'الجانب الأيمن', hint:''},
   {kind:'left',  title:'الجانب الأيسر', hint:''},
   {kind:'vin',   title:'رقم الهيكل', hint:'قرّب الكاميرا حتى يكون الرقم مقروءاً'}
 ];
+
+/* الصور الأساسية المطلوبة (نموذج الحجز اختياري) */
+var INTAKE_REQ = INTAKE_STEPS.filter(function(s){ return !s.optional; });
 
 var ME = null, SITES = {}, token = null;
 
@@ -716,6 +720,9 @@ var SAMPLE = {
   police_doc: function(){ return svgWrap('<rect x="34" y="8" width="52" height="74" fill="#fff" stroke="#06063a" stroke-width="2"/><rect x="40" y="14" width="40" height="6" fill="#06063a"/>'
       + [26,33,40,47,54].map(function(y){ return '<line x1="40" y1="'+y+'" x2="80" y2="'+y+'" stroke="#999" stroke-width="2"/>'; }).join('')
       + '<circle cx="70" cy="68" r="8" fill="none" stroke="#2848a8" stroke-width="2.5"/><path d="M42 70 q6 -8 12 0 t10 -2" fill="none" stroke="#2848a8" stroke-width="2"/>'); },
+  booking_form: function(){ return svgWrap('<rect x="30" y="8" width="60" height="74" fill="#fff" stroke="#06063a" stroke-width="2"/><text x="60" y="20" font-size="7" text-anchor="middle" fill="#06063a">نموذج حجز</text>'
+      + [28,40,52].map(function(y){ return '<rect x="36" y="'+y+'" width="48" height="8" fill="none" stroke="#999" stroke-width="1.5"/>'; }).join('')
+      + '<path d="M40 72 q6 -8 12 0 t10 -2" fill="none" stroke="#2848a8" stroke-width="2"/>'); },
   front: function(){ return carEnd(false); },
   back: function(){ return carEnd(true); },
   right: function(){ return carSide(false); },
@@ -791,7 +798,7 @@ function bindExtraChooser(onAdd){
 function renderIntake(V){
   V = V || $('view');
   if(location.hash.split('?')[0] !== '#new') return;
-  var d = IN.data, drv = isDrv(), req = INTAKE_STEPS;
+  var d = IN.data, drv = isDrv(), req = INTAKE_REQ;
   var done = req.filter(function(s){ return IN.photos[s.kind]; }).length;
   var pk = IN.photos.parking;
   V.innerHTML = '<div class="card"><h2>'+(drv?'تصوير مركبة':'إيواء جديد')+'</h2>'
@@ -800,7 +807,7 @@ function renderIntake(V){
     + '<div class="field"><label>رقم اللوحة (اختياري)</label><input id="fPlate" value="'+esc(d.plate||'')+'" placeholder="مثال: 1234 ا ب د" autocomplete="off"></div>'
     + (intakeSites().length > 1 ? '<div class="field"><label>'+(drv?'الموقع الذي أنزلت فيه المركبة *':'الموقع')+'</label>'+siteSelect('fSite', d.site, intakeSites())+'</div>' : '<p class="muted">الموقع: <b>'+esc(SITES[d.site]||'')+'</b></p>')
     + '</div><div class="card"><h3>الصور الأساسية <span class="tag '+(done===req.length?'s2':'s1')+'">'+done+' من '+req.length+'</span></h3>'
-    + req.map(function(s){ var p = IN.photos[s.kind]; return shotRow(s.kind, s.title, s.hint, p && p.blobUrl, 'sh_'+s.kind); }).join('') + '</div>'
+    + INTAKE_STEPS.map(function(s){ var p = IN.photos[s.kind]; return shotRow(s.kind, s.title, s.hint, p && p.blobUrl, 'sh_'+s.kind, p && s.optional ? '<button class="btn ghost" style="margin-top:4px;padding:4px 10px" data-rmk="'+s.kind+'">✕ حذف</button>' : ''); }).join('') + '</div>'
     + (IN.extras.length ? '<div class="card"><h3>صور إضافية ('+IN.extras.length+')</h3>' + IN.extras.map(function(p, i){
         return shotRow(catOf(p), catTitle(catOf(p)), p.kind==='belongings' ? p.note : (p.note||'').replace(/^[^—]*—\s*/,'').replace(catTitle(catOf(p)),''), p.blobUrl, '', '<button class="btn ghost" style="margin-top:4px;padding:4px 10px" data-rm="'+i+'">✕ حذف</button>'); }).join('') + '</div>' : '')
     + extraChooser()
@@ -810,18 +817,19 @@ function renderIntake(V){
           : '<button class="btn ghost" id="pkOpen">📍 تصوير مكانها في الحوش</button>') + '</div>')
     + '<div class="card"><div id="msg"></div><div class="row"><button class="btn ghost grow" id="cancel">إلغاء</button>'
     + '<button class="btn ok grow" id="go" '+(done===req.length?'':'disabled')+'>✓ إرسال الصور</button></div>'
-    + (done===req.length ? '' : '<p class="muted" style="margin-top:8px">صوّر الصور الأساسية الست أولاً.</p>') + '</div>'
+    + (done===req.length ? '' : '<p class="muted" style="margin-top:8px">صوّر الصور الأساسية الست أولاً (نموذج الحجز اختياري).</p>') + '</div>'
     + (!done && !IN.extras.length && !(d.plate||'').trim() ? '<div id="myIn"></div>' : '');
   if($('myIn')) myIntakesCard();
   intakeSave();
   if($('fSite')) $('fSite').onchange = function(){ d.site = $('fSite').value; intakeSave(); };
   $('fPlate').oninput = function(){ d.plate = $('fPlate').value; intakeSave(); };
-  req.forEach(function(s){ bindShot('sh_'+s.kind, function(src){
+  INTAKE_STEPS.forEach(function(s){ bindShot('sh_'+s.kind, function(src){
     pickPhoto(false, src).then(function(f){ if(!f.length) return; $('sh_'+s.kind).innerHTML = '<span>جارٍ التجهيز…</span>';
       compressImage(f[0]).then(function(b){ IN.photos[s.kind] = {kind:s.kind, blob:b, blobUrl:URL.createObjectURL(b), taken_at:Date.now()}; renderIntake(); })
         .catch(function(){ toast('تعذّر قراءة الصورة، حاول مرة أخرى'); renderIntake(); }); });
   }); });
   [].forEach.call(V.querySelectorAll('[data-rm]'), function(b){ b.onclick = function(){ IN.extras.splice(+b.getAttribute('data-rm'), 1); renderIntake(); }; });
+  [].forEach.call(V.querySelectorAll('[data-rmk]'), function(b){ b.onclick = function(){ delete IN.photos[b.getAttribute('data-rmk')]; renderIntake(); }; });
   bindExtraChooser(function(list){ IN.extras = IN.extras.concat(list); renderIntake(); });
   if($('pkOpen')) $('pkOpen').onclick = function(){ IN.wantPark = true; gpsStart(pkTick); renderIntake(); };
   bindShot('sh_parking', function(src){
@@ -838,7 +846,7 @@ function renderIntake(V){
   $('go').onclick = function(){
     if(!d.site){ toast('اختر الموقع'); return; }
     var btn = $('go'); btn.disabled = true; btn.textContent = 'جارٍ الإرسال…';
-    var photos = req.map(function(s){ return IN.photos[s.kind]; }).concat(pk && !drv ? [pk] : []).concat(IN.extras);
+    var photos = INTAKE_STEPS.map(function(s){ return IN.photos[s.kind]; }).filter(Boolean).concat(pk && !drv ? [pk] : []).concat(IN.extras);
     var it = {client_ref: uuid(), type:'intake', label: ((d.plate||'').trim() || 'صور مركبة') + ' — ' + (SITES[d.site]||''),
       data: {site:d.site, plate:(d.plate||'').trim(), driver_id: drv ? String(ME.driver_id||'') : '', taken_at: new Date(IN.photos.police_doc.taken_at).toISOString()},
       photos: photos.map(function(p){ return {kind:p.kind, blob:p.blob, lat:p.lat, lng:p.lng, accuracy:p.accuracy, note:p.note||''}; })};
@@ -887,7 +895,7 @@ function viewVehicle(V, p){
 }
 
 function renderVehicle(V, v){
-  var main = v.photos.filter(function(x){ return ['police_doc','front','back','right','left','vin','parking','extra'].indexOf(x.kind) >= 0 && !x.movement_id && !x.replaced; });
+  var main = v.photos.filter(function(x){ return ['police_doc','booking_form','front','back','right','left','vin','parking','extra'].indexOf(x.kind) >= 0 && !x.movement_id && !x.replaced; });
   var replaced = v.photos.filter(function(x){ return x.replaced; });
   var bel = v.photos.filter(function(x){ return x.kind === 'belongings'; });
   var mv = v.photos.filter(function(x){ return x.movement_id; });
@@ -1296,7 +1304,7 @@ function intakeEditView(V, id, mode){
         [].forEach.call(V.querySelectorAll('#gPlate, #gNote, #gDrv2'), function(el){ el.oninput = function(){ readForm(); save(); }; });
         [].forEach.call(V.querySelectorAll('#okVeh, #okBel'), function(el){ el.onchange = function(){ readForm(); save(); }; });
         INTAKE_STEPS.forEach(function(st){ bindShot('rd_'+st.kind, function(src){
-          pickPhoto(false, src).then(function(fs){ if(!fs.length) return; compressImage(fs[0]).then(function(bl){ redo[st.kind] = {kind:st.kind, blob:bl, blobUrl:URL.createObjectURL(bl), note:'صورة أوضح'}; draw(); })
+          pickPhoto(false, src).then(function(fs){ if(!fs.length) return; compressImage(fs[0]).then(function(bl){ redo[st.kind] = {kind:st.kind, blob:bl, blobUrl:URL.createObjectURL(bl), note: cur[st.kind] ? 'صورة أوضح' : ''}; draw(); })
             .catch(function(){ toast('تعذّر قراءة الصورة، حاول مرة أخرى'); }); });
         }); });
         [].forEach.call(V.querySelectorAll('[data-undo]'), function(b){ b.onclick = function(){ delete redo[b.getAttribute('data-undo')]; draw(); }; });
