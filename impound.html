@@ -83,6 +83,15 @@ main{max-width:980px;margin:0 auto;padding:16px}
 .field .hint{font-size:12px;color:var(--muted);margin-top:3px}
 .field.bad input{border-color:var(--danger);background:var(--danger-soft)}
 .field.good input{border-color:var(--ok)}
+/* قائمة منسدلة مع إمكانية الإضافة */
+.combo{position:relative}
+.combo input{padding-left:34px;background:#fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%236D7390' stroke-width='2'/%3E%3C/svg%3E") no-repeat 12px center}
+.combo .cbl{position:absolute;top:100%;right:0;left:0;z-index:30;background:#fff;border:1px solid var(--line);border-radius:9px;margin-top:2px;max-height:260px;overflow-y:auto;box-shadow:0 6px 18px rgba(20,30,70,.15);display:none}
+.combo.open .cbl{display:block}
+.combo .cbl div{padding:10px 12px;cursor:pointer;font-size:15px;border-bottom:1px solid #f0f1f6}
+.combo .cbl div.on,.combo .cbl div:hover{background:#eef1fa}
+.combo .cbl div.add{color:var(--ok);font-weight:700}
+.combo .cbl div.none{color:var(--muted);cursor:default}
 .chk{display:flex;gap:8px;align-items:center;font-size:14px;margin:6px 0}
 
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;border:0;border-radius:10px;padding:11px 18px;font-weight:700;cursor:pointer;background:var(--navy);color:#fff;font-size:15px;text-decoration:none}
@@ -1169,12 +1178,12 @@ function editForm(v){
     + fld('ePlate','رقم اللوحة', v.plate)
     + '<div class="field" id="vinField"><label>رقم الهيكل</label><input id="eVin" class="mono" style="text-transform:uppercase" value="'+esc(v.vin)+'"><div class="hint" id="vinHint"></div></div>'
     + '<label class="chk" id="vinNsWrap" style="display:none"><input type="checkbox" id="eVinNs" '+(v.vin_nonstandard?'checked':'')+'> رقم هيكل قديم غير قياسي (تأكدت منه من الصورة)</label>'
-    + '<div class="row"><div class="grow">'+fld('eMake','النوع', v.make_model)+'</div><div class="grow">'+fld('eYear','الموديل', v.model_year||'', 'mono', 'numeric')+'</div></div>'
-    + '<div class="row"><div class="grow">'+fld('eColor','اللون', v.color)+'</div><div class="grow">'+fld('eClass','التصنيف', v.vehicle_class, '', '', 'خصوصي، نقل، أجرة، دراجة…')+'</div></div>'
+    + '<div class="row"><div class="grow">'+comboFld('eMake','النوع', v.make_model, 'make_model')+'</div><div class="grow">'+fld('eYear','الموديل', v.model_year||'', 'mono', 'numeric')+'</div></div>'
+    + '<div class="row"><div class="grow">'+comboFld('eColor','اللون', v.color, 'color')+'</div><div class="grow">'+comboFld('eClass','التصنيف', v.vehicle_class, 'vehicle_class')+'</div></div>'
     + fld('eOfficer','اسم الضابط الموقّع', v.officer_name)
     + fld('eSrc','من أين أتت', v.source_place)
-    + '<div class="row"><div class="grow">'+optFld('eBranch','الفرع', v.branch, 'branch')+'</div><div class="grow">'+optFld('eCenter','المركز', v.center, 'center')+'</div></div>'
-    + optFld('eDept','القسم', v.department, 'department')
+    + '<div class="row"><div class="grow">'+comboFld('eBranch','الفرع', v.branch, 'branch')+'</div><div class="grow">'+comboFld('eCenter','المركز', v.center, 'center')+'</div></div>'
+    + comboFld('eDept','القسم', v.department, 'department')
     + '<div class="row"><div class="grow">'+optFld('eReason','سبب الحجز', v.impound_reason, 'impound_reason')+'</div><div class="grow">'+ynSel('ePlates','عدد اللوحات', v.plates_count==null?'':String(v.plates_count), [['','—'],['0','0'],['1','1'],['2','2']].concat(v.plates_count>2?[[String(v.plates_count),String(v.plates_count)]]:[]))+'</div></div>'
     + '<div class="row"><div class="grow">'+ynSel('eKey','مفتاح', yn(v.has_key), YN_OPTS)+'</div><div class="grow">'+ynSel('eRec','مسجل', yn(v.has_recorder), YN_OPTS)+'</div></div>'
     + '<div class="row"><div class="field grow"><label>السائق</label><div id="eDrvBox"><select id="eDrv"><option value="">جارٍ التحميل…</option></select></div></div>'
@@ -1192,10 +1201,55 @@ function ynSel(id, label, val, opts){ return '<div class="field"><label>'+label+
 function optFld(id, label, val, key){ return '<div class="field"><label>'+label+'</label><input id="'+id+'" list="dl_'+key+'" autocomplete="off" value="'+esc(val==null?'':val)+'"><datalist id="dl_'+key+'"></datalist></div>'; }
 var _entryOpts = null;
 function loadEntryOpts(){
-  (_entryOpts ? Promise.resolve(_entryOpts) : rpc('imp_entry_options').then(function(r){ _entryOpts = r; return r; })).then(function(r){
+  return (_entryOpts ? Promise.resolve(_entryOpts) : rpc('imp_entry_options').then(function(r){ _entryOpts = r; return r; })).then(function(r){
     Object.keys(r).forEach(function(k){ var d = $('dl_'+k); if(d) d.innerHTML = r[k].map(function(x){ return '<option value="'+esc(x)+'">'; }).join(''); });
-  }).catch(function(){});
+    return r;
+  }).catch(function(){ return {}; });
 }
+/* قائمة منسدلة يُختار منها، ويُكتب فيها للبحث، ومنها تُضاف قيمة جديدة إن لم تكن موجودة.
+   القيمة المضافة تُحفظ في القائمة للجميع عند حفظ الملف. */
+function comboFld(id, label, val, key){
+  return '<div class="field combo" id="'+id+'Wrap" data-key="'+key+'"><label>'+label+'</label>'
+    + '<input id="'+id+'" autocomplete="off" placeholder="اختر من القائمة أو اكتب للبحث" value="'+esc(val==null?'':val)+'"><div class="cbl" id="'+id+'List"></div><div class="hint" id="'+id+'Hint"></div></div>';
+}
+var _comboAdded = {};
+function normAr(t){ return String(t||'').trim().replace(/[أإآ]/g,'ا').replace(/ة/g,'ه').replace(/ى/g,'ي').replace(/\s+/g,' ').toLowerCase(); }
+function comboBind(id, opts){
+  var inp = $(id), w = $(id+'Wrap'), L = $(id+'List'), hint = $(id+'Hint'), key = w.getAttribute('data-key'), act = -1;
+  var all = function(){ var a = (opts[key]||[]).slice(); (_comboAdded[key]||[]).forEach(function(x){ if(a.indexOf(x)<0) a.unshift(x); });
+    if(inp.defaultValue && a.indexOf(inp.defaultValue)<0) a.unshift(inp.defaultValue); return a; };
+  var known = function(v){ return !v || all().indexOf(v) >= 0; };
+  var check = function(){ var v = inp.value.trim(), ok = known(v); w.classList.toggle('bad', !ok);
+    hint.textContent = ok ? '' : 'غير موجودة في القائمة: اخترها من القائمة أو اضغط «إضافة»'; return ok; };
+  var draw = function(showAll){
+    var q = normAr(inp.value), a = all(), items = showAll || !q ? a : a.filter(function(x){ return normAr(x).indexOf(q) >= 0; });
+    var v = inp.value.trim(), h = items.slice(0, 80).map(function(x, i){ return '<div data-v="'+esc(x)+'"'+(i===act?' class="on"':'')+'>'+esc(x)+'</div>'; }).join('');
+    if(v && a.indexOf(v) < 0) h += '<div class="add" data-add="1">➕ إضافة «'+esc(v)+'» للقائمة</div>';
+    if(!h) h = '<div class="none">القائمة فارغة. اكتب القيمة ثم اضغط إضافة</div>';
+    L.innerHTML = h; w.classList.add('open');
+  };
+  var pick = function(val, added){
+    if(added){ (_comboAdded[key] = _comboAdded[key] || []).push(val); }
+    inp.value = val; w.classList.remove('open'); act = -1; check();
+    inp.dispatchEvent(new Event('input', {bubbles:true}));
+  };
+  inp.addEventListener('focus', function(){ act = -1; draw(true); });
+  inp.addEventListener('input', function(e){ if(e.isTrusted){ act = -1; draw(false); } w.classList.remove('bad'); hint.textContent=''; });
+  inp.addEventListener('keydown', function(e){
+    var n = L.querySelectorAll('div[data-v],div[data-add]');
+    if(e.key === 'ArrowDown' || e.key === 'ArrowUp'){ e.preventDefault(); if(!w.classList.contains('open')) draw(true);
+      act = Math.max(0, Math.min(n.length-1, act + (e.key==='ArrowDown'?1:-1)));
+      n.forEach(function(x,i){ x.classList.toggle('on', i===act); }); if(n[act]) n[act].scrollIntoView({block:'nearest'}); }
+    else if(e.key === 'Enter' && w.classList.contains('open') && n[act]){ e.preventDefault(); n[act].dispatchEvent(new Event('mousedown')); }
+    else if(e.key === 'Escape') w.classList.remove('open');
+  });
+  L.addEventListener('mousedown', function(e){ e.preventDefault();
+    var t = e.target.closest ? e.target.closest('div[data-v],div[data-add]') : e.target; if(!t || !t.getAttribute) return;
+    if(t.getAttribute('data-add')) pick(inp.value.trim(), true); else if(t.hasAttribute('data-v')) pick(t.getAttribute('data-v'), false); });
+  inp.addEventListener('blur', function(){ w.classList.remove('open'); inp.value = inp.value.trim(); check(); });
+  return check;
+}
+var COMBOS = ['eMake','eColor','eClass','eBranch','eCenter','eDept'];
 function fld(id, label, val, cls, im, ph){ return '<div class="field"><label>'+label+'</label><input id="'+id+'" class="'+(cls||'')+'" '+(im?'inputmode="'+im+'"':'')+' '+(ph?'placeholder="'+esc(ph)+'"':'')+' value="'+esc(val==null?'':val)+'"></div>'; }
 function vinCheck(){
   var v = $('eVin').value.toUpperCase().replace(/[\s.\-]/g,''), f = $('vinField'), h = $('vinHint');
@@ -1236,7 +1290,9 @@ function bindEdit(v){
     $('eDiscard').onclick = function(e){ e.preventDefault(); try{ localStorage.removeItem(editKey(v)); }catch(x){} viewVehicle($('view'), [v.id]); };
   }
   EDIT_FIELDS.forEach(function(k){ $(k).addEventListener($(k).tagName === 'SELECT' ? 'change' : 'input', function(){ editDraftSave(v); }); });
-  loadEntryOpts();
+  _comboAdded = {};
+  var comboChecks = [];
+  loadEntryOpts().then(function(r){ if(!$('eMake')) return; COMBOS.forEach(function(k){ comboChecks.push(comboBind(k, r || {})); }); });
   $('eVinNs').addEventListener('change', function(){ editDraftSave(v); });
   $('eVin').oninput = vinCheck; $('eVinNs').onchange = vinCheck; vinCheck();
   var chk = function(){
@@ -1251,6 +1307,8 @@ function bindEdit(v){
   }).catch(function(){});
   $('eSave').onclick = function(){
     if(!vinCheck()){ toast('صحّح رقم الهيكل، أو علّم أنه قديم غير قياسي', 3500); return; }
+    var badCombo = comboChecks.map(function(f){ return f(); }).indexOf(false) >= 0;
+    if(badCombo){ toast('في الحقول المعلّمة بالأحمر: اختر من القائمة أو اضغط «إضافة»', 3500); return; }
     var b = $('eSave'); b.disabled = true;
     rpc('imp_vehicle_save', {p_id:v.id, p_data:{
       impound_no:$('eIno').value, plate:$('ePlate').value, vin:$('eVin').value, vin_nonstandard:$('eVinNs').checked,
@@ -1261,6 +1319,7 @@ function bindEdit(v){
       driver_id:$('eDrv').value, driver2_name: $('eDrv2').value.trim()}})
     .then(function(r){
       try{ localStorage.removeItem(editKey(v)); }catch(e){}
+      _entryOpts = null;  // القيم المضافة تظهر في القوائم بعد الحفظ
       toast('✓ تم الحفظ');
       if(v.status === 1 && /^#review/.test(window._from||'')) go('#review'); else viewVehicle($('view'), [v.id]);
     }).catch(function(e){ b.disabled=false; $('eMsg').innerHTML = '<div class="msg err">'+esc(e.message)+'</div>'; });
