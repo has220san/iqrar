@@ -47,6 +47,34 @@ main{max-width:980px;margin:0 auto;padding:16px}
 .grow{flex:1;min-width:160px}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
 @media(max-width:720px){.grid2{grid-template-columns:1fr}}
+.dewrap{display:grid;grid-template-columns:1.2fr 1fr;gap:14px;align-items:start}
+.dewrap>*{min-width:0}
+.dv{position:sticky;top:96px;z-index:6;padding:10px}
+.dvbar{display:flex;gap:6px;align-items:center;margin-bottom:8px}
+.dvbar b{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dvb{border:1px solid var(--line);background:#fff;border-radius:8px;min-width:36px;height:34px;font-size:17px;font-weight:700;cursor:pointer;color:var(--navy)}
+.dvhide{display:none}
+.dvstage{position:relative;height:calc(100vh - 290px);min-height:300px;overflow:hidden;background:#1b1b24;border-radius:9px;touch-action:none;cursor:grab}
+.dvstage.drag{cursor:grabbing}
+.dvstage img{position:absolute;left:50%;top:50%;max-width:none;transform-origin:center;user-select:none;-webkit-user-select:none;pointer-events:none}
+.dvthumbs{display:flex;gap:6px;overflow-x:auto;margin-top:8px;padding-bottom:2px}
+.dvt{flex:0 0 74px;border:2px solid transparent;border-radius:8px;padding:0;background:#dde;cursor:pointer;position:relative;overflow:hidden;aspect-ratio:4/3}
+.dvt.on{border-color:var(--amber)}
+.dvt img{width:100%;height:100%;object-fit:cover;display:block}
+.dvt span{position:absolute;bottom:0;inset-inline:0;background:rgba(7,7,58,.72);color:#fff;font-size:10.5px;line-height:1.5}
+.dvhint{margin-top:6px;font-size:12px}
+.dv:fullscreen,.dv.max{position:fixed;inset:0;z-index:60;border-radius:0;margin:0;display:flex;flex-direction:column}
+.dv:fullscreen .dvstage,.dv.max .dvstage{flex:1;height:auto}
+@media(max-width:720px){
+  .dewrap{grid-template-columns:1fr}
+  .dv{top:92px;box-shadow:0 6px 14px rgba(0,0,0,.12)}
+  .dvstage{height:34vh;min-height:200px}
+  .dvhide{display:inline-block}
+  .dvhint{display:none}
+  .dv.min .dvstage,.dv.min .dvthumbs{display:none}
+  .dvt{flex-basis:62px}
+  .dvb{min-width:32px;height:32px;font-size:15px}
+}
 
 .field{margin-bottom:12px}
 .field label{display:block;font-size:13px;font-weight:700;margin-bottom:4px}
@@ -922,7 +950,10 @@ function renderVehicle(V, v){
     + (!v.guard_checked_at && can('guard','dhahban') && atSite && v.status !== 7 ? '<a class="btn amber" href="#incoming/d'+v.id+'">مطابقة الآن</a>' : '') + '</div></div>';
   if(v.status === 1 && can('guard','dhahban') && atSite && (!v.driver_intake || v.guard_checked_at))
     h += '<div class="card"><div class="row"><div class="grow muted">التعديل متاح حتى يراجعها مدخل البيانات.</div><a class="btn ghost" href="#iedit/'+v.id+'">تعديل الصور / إضافة صور</a></div></div>';
-  h += '<div class="grid2">' + (v.photos_hidden ? '<div class="card"><h3>الصور</h3><div class="muted">الصور غير متاحة لدور الاستقبال.</div></div>'
+  // مدخل البيانات: الصورة بجانب النموذج (تكبير وتحريك) بدل فتحها وإغلاقها مع كل خانة
+  var docView = canEdit && !v.photos_hidden && main.length;
+  if(docView) h += '<div class="dewrap">' + docViewer(main) + '<div class="card">';
+  else h += '<div class="grid2">' + (v.photos_hidden ? '<div class="card"><h3>الصور</h3><div class="muted">الصور غير متاحة لدور الاستقبال.</div></div>'
     : main.length || v.site !== 'archive' ? '<div class="card"><h3>الصور</h3>' + photoGrid(main) + '</div>' : '') + '<div class="card">';
   if(canEdit) h += editForm(v);
   else h += (waitGuard && can('data_entry','accountant') ? '<div class="msg warn" style="margin-bottom:10px">سجّلها السائق وهي بانتظار مطابقة الحارس. تظهر لك للمراجعة بعد أن يطابقها الحارس.</div>' : '') + '<h3>البيانات</h3><dl class="kv">'
@@ -973,6 +1004,7 @@ function renderVehicle(V, v){
   V.innerHTML = h;
 
   if(canEdit) bindEdit(v);
+  if(docView) bindDocViewer(main);
   if($('addBel')) $('addBel').onclick = function(){ addBelongings(v); };
   if($('trOpen')) $('trOpen').onclick = function(){ openTransfer(v); };
   if($('vDel')) $('vDel').onclick = function(){ deleteVehicle(v, $('vDel')); };
@@ -1042,6 +1074,84 @@ function auditText(a){
   if(a.action==='voucher_notes') return (a.changes.notes[0]||'—') + ' ← ' + (a.changes.notes[1]||'—');
   if(a.action==='voucher_party_sign') return a.changes.own_account ? 'من حسابه في النظام' : a.changes.on_device ? 'على جهاز المؤسسة' : 'برابط الواتس';
   return '';
+}
+
+/* ---- عارض الصور لمدخل البيانات: ورقة الإيواء بجانب النموذج، مع تكبير وتحريك وتدوير ---- */
+var DV_ORDER = ['police_doc','vin','front','back','extra','right','left','parking'];
+function dvPhotos(main){
+  return main.filter(function(p){ return urlCache[p.path] || p.blobUrl; }).slice().sort(function(a, b){
+    var x = DV_ORDER.indexOf(a.kind), y = DV_ORDER.indexOf(b.kind); return (x<0?99:x) - (y<0?99:y); });
+}
+function docViewer(main){
+  var ps = dvPhotos(main);
+  if(!ps.length) return '<div class="card"><h3>الصور</h3>' + photoGrid(main) + '</div>';
+  return '<div class="card dv" id="dv"><div class="dvbar"><b id="dvCap"></b>'
+    + '<button class="dvb" id="dvOut" title="تصغير">−</button><button class="dvb" id="dvIn" title="تكبير">+</button>'
+    + '<button class="dvb" id="dvRot" title="تدوير">⟳</button><button class="dvb" id="dvFit" title="ملء الإطار">⤢</button>'
+    + '<button class="dvb" id="dvFull" title="ملء الشاشة">⛶</button><button class="dvb dvhide" id="dvHide" title="إخفاء الصورة">▴</button></div>'
+    + '<div class="dvstage" id="dvStage"><img id="dvImg" alt="" draggable="false"></div>'
+    + '<div class="dvthumbs">' + ps.map(function(p, i){
+        return '<button class="dvt'+(i?'':' on')+'" data-i="'+i+'"><img src="'+esc(urlCache[p.path] || p.blobUrl)+'" alt=""><span>'+esc(KIND[p.kind]||p.kind)+'</span></button>'; }).join('')
+    + '</div><div class="muted dvhint">كبّر بعجلة الفأرة أو بإصبعين، واسحب لتحريك الصورة، وانقر مرتين للتكبير على نقطة.</div></div>';
+}
+function bindDocViewer(main){
+  var ps = dvPhotos(main), st = $('dvStage'), img = $('dvImg');
+  if(!st) return;
+  var z = {s:1, x:0, y:0, r:0, fit:1}, ptr = {}, pinch = null, cur = 0;
+  function draw(){ img.style.transform = 'translate('+z.x+'px,'+z.y+'px) rotate('+z.r+'deg) scale('+z.s+')'; }
+  function fit(){
+    if(!img.naturalWidth) return;
+    var W = st.clientWidth, H = st.clientHeight, iw = img.naturalWidth, ih = img.naturalHeight;
+    if(z.r % 180){ var t = iw; iw = ih; ih = t; }
+    z.fit = Math.min(W/iw, H/ih); z.s = z.fit; z.x = 0; z.y = 0; draw();
+  }
+  // التكبير حول نقطة (px, py) من مركز الإطار
+  function zoomAt(f, px, py){
+    var ns = Math.max(z.fit*0.5, Math.min(z.fit*12, z.s*f)); f = ns / z.s;
+    z.x = px - (px - z.x)*f; z.y = py - (py - z.y)*f; z.s = ns; draw();
+  }
+  function rel(e){ var b = st.getBoundingClientRect(); return [e.clientX - b.left - b.width/2, e.clientY - b.top - b.height/2]; }
+  function show(i){
+    cur = i; var p = ps[i];
+    img.onload = function(){ img.style.marginLeft = -img.naturalWidth/2+'px'; img.style.marginTop = -img.naturalHeight/2+'px'; z.r = 0; fit(); };
+    img.src = urlCache[p.path] || p.blobUrl;
+    $('dvCap').textContent = (KIND[p.kind]||p.kind) + (p.note ? ' — ' + p.note : '');
+    Array.prototype.forEach.call(document.querySelectorAll('.dvt'), function(b){ b.classList.toggle('on', +b.getAttribute('data-i') === i); });
+  }
+  Array.prototype.forEach.call(document.querySelectorAll('.dvt'), function(b){ b.onclick = function(){ show(+b.getAttribute('data-i')); }; });
+  $('dvIn').onclick = function(){ zoomAt(1.4, 0, 0); };
+  $('dvOut').onclick = function(){ zoomAt(1/1.4, 0, 0); };
+  $('dvFit').onclick = fit;
+  $('dvRot').onclick = function(){ z.r = (z.r + 90) % 360; fit(); };
+  $('dvHide').onclick = function(){ $('dv').classList.toggle('min'); this.textContent = $('dv').classList.contains('min') ? '▾' : '▴'; if(!$('dv').classList.contains('min')) setTimeout(fit, 0); };
+  $('dvFull').onclick = function(){
+    var d = $('dv');
+    if(document.fullscreenElement) document.exitFullscreen();
+    else if(d.requestFullscreen) d.requestFullscreen().catch(function(){ d.classList.toggle('max'); setTimeout(fit, 0); });
+    else { d.classList.toggle('max'); setTimeout(fit, 0); }
+  };
+  document.addEventListener('fullscreenchange', function(){ setTimeout(fit, 50); });
+  st.addEventListener('wheel', function(e){ e.preventDefault(); var p = rel(e); zoomAt(e.deltaY < 0 ? 1.15 : 1/1.15, p[0], p[1]); }, {passive:false});
+  st.addEventListener('dblclick', function(e){ var p = rel(e); if(z.s > z.fit*1.5) fit(); else zoomAt(2.5, p[0], p[1]); });
+  st.addEventListener('pointerdown', function(e){ st.setPointerCapture(e.pointerId); ptr[e.pointerId] = [e.clientX, e.clientY]; st.classList.add('drag');
+    var k = Object.keys(ptr); if(k.length === 2){ var a = ptr[k[0]], b = ptr[k[1]]; pinch = Math.hypot(a[0]-b[0], a[1]-b[1]); } });
+  st.addEventListener('pointermove', function(e){
+    var o = ptr[e.pointerId]; if(!o) return;
+    var k = Object.keys(ptr);
+    if(k.length === 1){ z.x += e.clientX - o[0]; z.y += e.clientY - o[1]; ptr[e.pointerId] = [e.clientX, e.clientY]; draw(); return; }
+    ptr[e.pointerId] = [e.clientX, e.clientY];
+    var a = ptr[k[0]], b = ptr[k[1]], d = Math.hypot(a[0]-b[0], a[1]-b[1]);
+    if(pinch){ var bx = st.getBoundingClientRect(); zoomAt(d/pinch, (a[0]+b[0])/2 - bx.left - bx.width/2, (a[1]+b[1])/2 - bx.top - bx.height/2); }
+    pinch = d;
+  });
+  function up(e){ delete ptr[e.pointerId]; pinch = null; if(!Object.keys(ptr).length) st.classList.remove('drag'); }
+  st.addEventListener('pointerup', up); st.addEventListener('pointercancel', up);
+  // يبقى العارض تحت الشريط العلوي والتبويبات أثناء التمرير في النموذج
+  function stick(){ var tp = document.querySelector('.top'), tb = document.querySelector('nav.tabs');
+    var y = Math.max(tp ? tp.offsetHeight : 46, 46 + (tb ? tb.offsetHeight : 0)); $('dv').style.top = y + 'px'; }
+  stick();
+  window.addEventListener('resize', function(){ if($('dvStage')){ stick(); fit(); } });
+  show(0);
 }
 
 /* ---- نموذج مدخل البيانات ---- */
