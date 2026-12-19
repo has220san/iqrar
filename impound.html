@@ -959,7 +959,10 @@ function renderVehicle(V, v){
   else h += (waitGuard && can('data_entry','accountant') ? '<div class="msg warn" style="margin-bottom:10px">سجّلها السائق وهي بانتظار مطابقة الحارس. تظهر لك للمراجعة بعد أن يطابقها الحارس.</div>' : '') + '<h3>البيانات</h3><dl class="kv">'
     + kv('رقم الإيواء', v.impound_no, true) + kv('اللوحة', v.plate) + kv('رقم الهيكل', v.vin, true)
     + kv('النوع', v.make_model) + kv('الموديل', v.model_year, true) + kv('اللون', v.color) + kv('التصنيف', v.vehicle_class)
-    + kv('الضابط الموقّع', v.officer_name) + kv('من أين أتت', v.source_place) + kv('السائق', v.driver && v.driver.name) + kv('السائق الثاني', v.driver2 && v.driver2.name)
+    + kv('الضابط الموقّع', v.officer_name) + kv('من أين أتت', v.source_place)
+    + kv('عدد اللوحات', v.plates_count==null?'':String(v.plates_count), true) + kv('سبب الحجز', v.impound_reason) + kv('الفرع', v.branch)
+    + kv('القسم', v.department) + kv('المركز', v.center) + kv('مفتاح', ynTxt(v.has_key)) + kv('مسجل', ynTxt(v.has_recorder))
+    + kv('السائق', v.driver && v.driver.name) + kv('السائق الثاني', v.driver2 && v.driver2.name)
     + kv('سجّلها', v.created_by) + kv('راجعها', v.reviewed_by ? v.reviewed_by + ' — ' + fmtDT(v.reviewed_at) : '') + '</dl>';
   h += '</div></div>';
   if(can('reception','accountant') && v.site !== 'archive') h += '<div class="card" id="relCard"><h3>أمر الخروج</h3><div class="muted">جارٍ التحميل…</div></div>';
@@ -1060,8 +1063,12 @@ function auditLabel(a){ return {intake:'تسجيل دخول',intake_driver:'تس
   release_request:'إرسال المبلغ للصندوق',release_cancel:'إلغاء طلب أمر الخروج',payment:'سداد في الصندوق',exit_order:'أمر خروج',gate_exit:'خروج من البوابة',exit_prep:'تجهيز الحارس للمركبة',exit_void:'إلغاء أمر الخروج',exit_direct_invoice:'أمر خروج مباشر من فاتورة',exit_no_invoice:'أمر خروج بدون فاتورة',release_void:'إلغاء الطلب والفاتورة',
   handover_upload:'رفع نموذج تسليم المركبة',location_edit:'تعديل موقع المركبة',vehicle_delete:'حذف ملف المركبة',handover_override:'اعتماد المدير لنموذج التسليم',
   voucher_payment:'أمر صرف',voucher_receipt:'سند قبض',voucher_pay:'تنفيذ الصرف',voucher_cancel:'إلغاء سند',voucher_notes:'تعديل الملاحظات',voucher_staff_sign:'توقيع الموظف',voucher_party_sign:'توقيع الطرف الآخر'}[a] || a; }
+var AUDIT_F = {impound_no:'رقم الإيواء',plate:'اللوحة',vin:'رقم الهيكل',make_model:'النوع',model_year:'الموديل',color:'اللون',vehicle_class:'التصنيف',
+  officer_name:'الضابط',source_place:'من أين أتت',notes:'ملاحظات',plates_count:'عدد اللوحات',impound_reason:'سبب الحجز',branch:'الفرع',
+  department:'القسم',center:'المركز',has_key:'مفتاح',has_recorder:'مسجل'};
+function auditVal(k, x){ if(x===null||x==='') return '—'; if(k==='has_key'||k==='has_recorder') return ynTxt(x)||'—'; return x; }
 function auditText(a){
-  if(a.action==='review' || a.action==='edit' || a.action==='location_edit'){ var c=a.changes||{}; return Object.keys(c).filter(function(k){return k!=='status';}).map(function(k){ return k+': '+(c[k][0]===null||c[k][0]===''?'—':c[k][0])+' ← '+(c[k][1]===null||c[k][1]===''?'—':c[k][1]); }).join(' | '); }
+  if(a.action==='review' || a.action==='edit' || a.action==='location_edit'){ var c=a.changes||{}; return Object.keys(c).filter(function(k){return k!=='status';}).map(function(k){ return (AUDIT_F[k]||k)+': '+auditVal(k,c[k][0])+' ← '+auditVal(k,c[k][1]); }).join(' | '); }
   if(a.action==='transfer_send') return SITES[a.changes.from]+' → '+SITES[a.changes.to];
   if(a.action==='release_request') return money(a.changes.amount)+' ر.س'+(a.changes.customer?' — '+a.changes.customer:'');
   if(a.action==='release_cancel') return a.changes.reason||'';
@@ -1166,11 +1173,28 @@ function editForm(v){
     + '<div class="row"><div class="grow">'+fld('eColor','اللون', v.color)+'</div><div class="grow">'+fld('eClass','التصنيف', v.vehicle_class, '', '', 'خصوصي، نقل، أجرة، دراجة…')+'</div></div>'
     + fld('eOfficer','اسم الضابط الموقّع', v.officer_name)
     + fld('eSrc','من أين أتت', v.source_place)
+    + '<div class="row"><div class="grow">'+optFld('eBranch','الفرع', v.branch, 'branch')+'</div><div class="grow">'+optFld('eCenter','المركز', v.center, 'center')+'</div></div>'
+    + optFld('eDept','القسم', v.department, 'department')
+    + '<div class="row"><div class="grow">'+optFld('eReason','سبب الحجز', v.impound_reason, 'impound_reason')+'</div><div class="grow">'+ynSel('ePlates','عدد اللوحات', v.plates_count==null?'':String(v.plates_count), [['','—'],['0','0'],['1','1'],['2','2']].concat(v.plates_count>2?[[String(v.plates_count),String(v.plates_count)]]:[]))+'</div></div>'
+    + '<div class="row"><div class="grow">'+ynSel('eKey','مفتاح', yn(v.has_key), YN_OPTS)+'</div><div class="grow">'+ynSel('eRec','مسجل', yn(v.has_recorder), YN_OPTS)+'</div></div>'
     + '<div class="row"><div class="field grow"><label>السائق</label><div id="eDrvBox"><select id="eDrv"><option value="">جارٍ التحميل…</option></select></div></div>'
     + '<div class="field grow"><label>السائق الثاني (اختياري) — من خارج المؤسسة</label><input id="eDrv2" value="'+esc(v.driver2 ? v.driver2.name : '')+'" placeholder="اكتب الاسم" autocomplete="off"></div></div>'
     + '<div class="field"><label>ملاحظات</label><textarea id="eNotes">'+esc(v.notes)+'</textarea></div>'
     + '<div id="eChecks"></div><div id="eMsg"></div>'
     + '<button class="btn '+(v.status===1?'ok':'')+' big" id="eSave">'+(v.status===1?'✓ حفظ — مكتملة البيانات':'حفظ التعديل')+'</button>';
+}
+var YN_OPTS = [['','—'],['1','يوجد'],['0','لا يوجد']];
+function yn(b){ return b === true ? '1' : b === false ? '0' : ''; }
+function ynTxt(b){ return b === true ? 'يوجد' : b === false ? 'لا يوجد' : ''; }
+function ynSel(id, label, val, opts){ return '<div class="field"><label>'+label+'</label><select id="'+id+'">'
+  + opts.map(function(o){ return '<option value="'+o[0]+'"'+(o[0]===val?' selected':'')+'>'+o[1]+'</option>'; }).join('') + '</select></div>'; }
+/* حقل نصي مع اقتراحات من أكثر القيم استخداماً، حتى تتوحد الكتابة */
+function optFld(id, label, val, key){ return '<div class="field"><label>'+label+'</label><input id="'+id+'" list="dl_'+key+'" autocomplete="off" value="'+esc(val==null?'':val)+'"><datalist id="dl_'+key+'"></datalist></div>'; }
+var _entryOpts = null;
+function loadEntryOpts(){
+  (_entryOpts ? Promise.resolve(_entryOpts) : rpc('imp_entry_options').then(function(r){ _entryOpts = r; return r; })).then(function(r){
+    Object.keys(r).forEach(function(k){ var d = $('dl_'+k); if(d) d.innerHTML = r[k].map(function(x){ return '<option value="'+esc(x)+'">'; }).join(''); });
+  }).catch(function(){});
 }
 function fld(id, label, val, cls, im, ph){ return '<div class="field"><label>'+label+'</label><input id="'+id+'" class="'+(cls||'')+'" '+(im?'inputmode="'+im+'"':'')+' '+(ph?'placeholder="'+esc(ph)+'"':'')+' value="'+esc(val==null?'':val)+'"></div>'; }
 function vinCheck(){
@@ -1186,12 +1210,18 @@ function vinCheck(){
   return $('eVinNs').checked;
 }
 /* مسودة مدخل البيانات: ما كتبه قبل الحفظ يبقى على الجهاز إذا خرج من الصفحة */
-var EDIT_FIELDS = ['eIno','ePlate','eVin','eMake','eYear','eColor','eClass','eOfficer','eSrc','eNotes','eDrv2'];
+var EDIT_FIELDS = ['eIno','ePlate','eVin','eMake','eYear','eColor','eClass','eOfficer','eSrc','ePlates','eKey','eRec','eReason','eBranch','eCenter','eDept','eNotes','eDrv2'];
+/* القيمة الأصلية للحقل: للقوائم المنسدلة الخيار المحدد أصلاً */
+function fldDefault(el){
+  if(el.tagName !== 'SELECT') return el.defaultValue;
+  for(var i=0;i<el.options.length;i++) if(el.options[i].defaultSelected) return el.options[i].value;
+  return el.options.length ? el.options[0].value : '';
+}
 function editKey(v){ return 'vedit:' + v.id + ':' + (ME.username||''); }
 function editDraft(v){ try{ return JSON.parse(localStorage.getItem(editKey(v))||'null'); }catch(e){ return null; } }
 function editDraftSave(v){
   var o = {ns: $('eVinNs').checked}, ch = false;
-  EDIT_FIELDS.forEach(function(k){ o[k] = $(k).value; if(o[k] !== $(k).defaultValue) ch = true; });
+  EDIT_FIELDS.forEach(function(k){ o[k] = $(k).value; if(o[k] !== fldDefault($(k))) ch = true; });
   if($('eDrv')) o.eDrv = $('eDrv').value;
   try{ if(ch || o.ns !== !!v.vin_nonstandard || (o.eDrv !== undefined && o.eDrv !== String(v.driver ? v.driver.id : '')))
          localStorage.setItem(editKey(v), JSON.stringify(o));
@@ -1205,7 +1235,8 @@ function bindEdit(v){
     $('eMsg').innerHTML = '<div class="msg ok">استُرجع ما كتبته قبل الخروج من الصفحة ولم يُحفظ بعد. <a href="#" id="eDiscard">تجاهله</a></div>';
     $('eDiscard').onclick = function(e){ e.preventDefault(); try{ localStorage.removeItem(editKey(v)); }catch(x){} viewVehicle($('view'), [v.id]); };
   }
-  EDIT_FIELDS.forEach(function(k){ $(k).addEventListener('input', function(){ editDraftSave(v); }); });
+  EDIT_FIELDS.forEach(function(k){ $(k).addEventListener($(k).tagName === 'SELECT' ? 'change' : 'input', function(){ editDraftSave(v); }); });
+  loadEntryOpts();
   $('eVinNs').addEventListener('change', function(){ editDraftSave(v); });
   $('eVin').oninput = vinCheck; $('eVinNs').onchange = vinCheck; vinCheck();
   var chk = function(){
@@ -1225,6 +1256,8 @@ function bindEdit(v){
       impound_no:$('eIno').value, plate:$('ePlate').value, vin:$('eVin').value, vin_nonstandard:$('eVinNs').checked,
       make_model:$('eMake').value, model_year:$('eYear').value, color:$('eColor').value, vehicle_class:$('eClass').value,
       officer_name:$('eOfficer').value, source_place:$('eSrc').value, notes:$('eNotes').value,
+      plates_count:$('ePlates').value, has_key:$('eKey').value, has_recorder:$('eRec').value,
+      impound_reason:$('eReason').value, branch:$('eBranch').value, center:$('eCenter').value, department:$('eDept').value,
       driver_id:$('eDrv').value, driver2_name: $('eDrv2').value.trim()}})
     .then(function(r){
       try{ localStorage.removeItem(editKey(v)); }catch(e){}
