@@ -956,6 +956,8 @@ function renderVehicle(V, v){
     h += '<div class="card"><h3>مرات دخول سابقة لنفس المركبة</h3><ul class="list">' + v.history.map(function(x){
       return '<li onclick="go(\'#v/'+x.id+'\')"><div class="grow">ملف <span class="mono">#'+x.id+'</span> '+statusTag(x.status)+'</div><div class="muted">دخول '+fmtDate(x.entry_at)+(x.exit_at?' · خروج '+fmtDate(x.exit_at):'')+'</div></li>'; }).join('') + '</ul></div>';
   }
+  if(canDelVehicle(v, atSite)) h += '<div class="card"><div class="row"><div class="grow"><h3 style="margin:0">حذف الملف</h3><div class="muted">إذا سُجّلت المركبة بالخطأ أو مكررة. الحذف متاح ما دامت بانتظار المراجعة.</div></div>'
+    + '<button class="btn danger" id="vDel">🗑 حذف المركبة</button></div></div>';
   h += '<div class="card"><details><summary>سجل التعديلات</summary><table class="t">' + v.audit.map(function(a){
       return '<tr><td>'+fmtDT(a.at)+'</td><td>'+esc(a.username)+'</td><td>'+esc(auditLabel(a.action))+'</td><td class="muted" style="font-size:12px">'+esc(auditText(a))+'</td></tr>'; }).join('') + '</table></details></div>';
   V.innerHTML = h;
@@ -963,13 +965,27 @@ function renderVehicle(V, v){
   if(canEdit) bindEdit(v);
   if($('addBel')) $('addBel').onclick = function(){ addBelongings(v); };
   if($('trOpen')) $('trOpen').onclick = function(){ openTransfer(v); };
+  if($('vDel')) $('vDel').onclick = function(){ deleteVehicle(v, $('vDel')); };
   if($('relCard')) releaseCard(v);
   vehicleVouchers(v);
+}
+/* حذف ملف المركبة قبل المراجعة: مدخل البيانات والمدير، والحارس وموظف ذهبان في موقعهم */
+function canDelVehicle(v, atSite){ return v.status === 1 && (can('data_entry') || (can('guard','dhahban') && atSite)); }
+function deleteVehicle(v, btn){
+  var reason = window.prompt('حذف ملف المركبة '+vehName(v)+' (#'+v.id+') نهائياً.\nاكتب سبب الحذف (مثلاً: مكررة، سُجّلت بالخطأ):') || '';
+  if(!reason.trim()) return;
+  if(btn) btn.disabled = true;
+  rpc('imp_vehicle_delete', {p_id:v.id, p_reason:reason.trim()}).then(function(){
+    try{ localStorage.removeItem(editKey(v)); }catch(e){}
+    draftDel('chk:check:'+v.id+':'+(ME.username||'')); draftDel('chk:edit:'+v.id+':'+(ME.username||''));
+    GCHK.at = 0; toast('✓ حُذف ملف المركبة');
+    go(can('data_entry') ? '#review' : can('guard','dhahban') ? '#incoming' : '#list');
+  }).catch(function(e){ if(btn) btn.disabled = false; toast(e.message, 4000); });
 }
 function kv(k, val, mono){ return (val === null || val === undefined || val === '') ? '' : '<dt>'+esc(k)+'</dt><dd'+(mono?' class="mono"':'')+'>'+esc(val)+'</dd>'; }
 function auditLabel(a){ return {intake:'تسجيل دخول',intake_driver:'تسجيل دخول من السائق',intake_edit:'تعديل التسجيل',guard_check:'مطابقة الحارس وتصوير مكانها في الحوش',review:'مراجعة وحفظ',edit:'تعديل',belongings:'صور مقتنيات',transfer_send:'إرسال للنقل',transfer_receive:'استلام بعد النقل',
   release_request:'إرسال المبلغ للصندوق',release_cancel:'إلغاء طلب أمر الخروج',payment:'سداد في الصندوق',exit_order:'أمر خروج',gate_exit:'خروج من البوابة',exit_prep:'تجهيز الحارس للمركبة',exit_void:'إلغاء أمر الخروج',exit_direct_invoice:'أمر خروج مباشر من فاتورة',exit_no_invoice:'أمر خروج بدون فاتورة',release_void:'إلغاء الطلب والفاتورة',
-  handover_upload:'رفع نموذج تسليم المركبة',handover_override:'اعتماد المدير لنموذج التسليم',
+  handover_upload:'رفع نموذج تسليم المركبة',vehicle_delete:'حذف ملف المركبة',handover_override:'اعتماد المدير لنموذج التسليم',
   voucher_payment:'أمر صرف',voucher_receipt:'سند قبض',voucher_pay:'تنفيذ الصرف',voucher_cancel:'إلغاء سند',voucher_notes:'تعديل الملاحظات',voucher_staff_sign:'توقيع الموظف',voucher_party_sign:'توقيع الطرف الآخر'}[a] || a; }
 function auditText(a){
   if(a.action==='review' || a.action==='edit'){ var c=a.changes||{}; return Object.keys(c).filter(function(k){return k!=='status';}).map(function(k){ return k+': '+(c[k][0]===null||c[k][0]===''?'—':c[k][0])+' ← '+(c[k][1]===null||c[k][1]===''?'—':c[k][1]); }).join(' | '); }
@@ -1238,8 +1254,10 @@ function intakeEditView(V, id, mode){
           + (isChk ? '<div class="card"><h3>التأكيد</h3><label class="chk"><input type="checkbox" id="okVeh"> المركبة نفسها التي في الصور، وحالتها مطابقة للصور</label>'
               + '<label class="chk"><input type="checkbox" id="okBel"> الأغراض داخل المركبة مطابقة لصور الأغراض (أو لا توجد أغراض)</label>'
               + '<div class="field" style="margin-top:8px"><input id="gNote" placeholder="ملاحظة للمطابقة (اختياري): غرض ناقص، ضرر غير مصوّر…"></div></div>' : '')
-          + '<div class="card"><div class="row">'+(isChk?'':'<a class="btn ghost grow" id="gCancel" href="'+back+'">إلغاء</a>')+'<button class="btn ok big grow" id="gGo">'+(isChk?'✓ تمت المطابقة':'✓ حفظ')+'</button></div><div id="gMsg"></div></div>';
+          + '<div class="card"><div class="row">'+(isChk?'':'<a class="btn ghost grow" id="gCancel" href="'+back+'">إلغاء</a>')+'<button class="btn ok big grow" id="gGo">'+(isChk?'✓ تمت المطابقة':'✓ حفظ')+'</button></div><div id="gMsg"></div></div>'
+          + (!isDrv() && canDelVehicle(v, ME.role==='manager' || ME.sites.indexOf(v.site) >= 0) ? '<div class="card"><div class="row"><div class="grow muted">مسجّلة بالخطأ أو مكررة؟</div><button class="btn danger" id="gDel">🗑 حذف المركبة</button></div></div>' : '');
         if(keepOk && $('okVeh')){ $('okVeh').checked = keepOk[0]; $('okBel').checked = keepOk[1]; $('gNote').value = keepOk[2]; }
+        if($('gDel')) $('gDel').onclick = function(){ clearTimeout(save._h); deleteVehicle(v, $('gDel')); };
         if($('gCancel')) $('gCancel').onclick = function(){ clearTimeout(save._h); draftDel(dkey); };
         if($('gDiscard')) $('gDiscard').onclick = function(e){ e.preventDefault(); clearTimeout(save._h); draftDel(dkey).then(function(){ intakeEditView(V, id, mode); }); };
         [].forEach.call(V.querySelectorAll('#gPlate, #gNote, #gDrv2'), function(el){ el.oninput = function(){ readForm(); save(); }; });
