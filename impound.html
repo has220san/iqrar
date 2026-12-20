@@ -590,7 +590,7 @@ function route(){
   var V = $('view'); window.scrollTo(0,0);
   var r = {'#dash':viewDash,'#new':viewIntake,'#incoming':viewIncoming,'#review':viewReview,'#list':viewList,
            '#v':viewVehicle,'#drivers':viewDrivers,'#staff':viewStaff,'#outbox':viewOutbox,
-           '#release':viewReleaseQueue,'#cashier':viewCashier,'#print':viewPrint,'#gate':viewGate,
+           '#release':viewReleaseQueue,'#cashier':viewCashier,'#print':viewPrint,'#waiver':viewWaiver,'#gate':viewGate,
            '#accounts':viewAccounts,'#acct':viewAcct,'#daNew':viewDaNew,'#dq':viewDriverLookup,
            '#vouchers':viewVouchers,'#vnew':viewVoucherNew,'#vch':viewVoucher,'#reports':viewReports,'#daEdit':viewDaEdit,
            '#invEdit':viewInvoiceEdit,'#iedit':viewIntakeEdit,'#my':viewMyVouchers,'#myv':viewMyVoucher,'#quotes':viewQuotes,'#quote':viewQuote,'#qedit':viewQuoteEdit}[p[0].split('?')[0]] || viewDash;
@@ -1069,7 +1069,7 @@ function deleteVehicle(v, btn){
 }
 function kv(k, val, mono){ return (val === null || val === undefined || val === '') ? '' : '<dt>'+esc(k)+'</dt><dd'+(mono?' class="mono"':'')+'>'+esc(val)+'</dd>'; }
 function auditLabel(a){ return {intake:'تسجيل دخول',intake_driver:'تسجيل دخول من السائق',intake_edit:'تعديل التسجيل',guard_check:'مطابقة الحارس وتصوير مكانها في الحوش',review:'مراجعة وحفظ',edit:'تعديل',belongings:'صور مقتنيات',transfer_send:'إرسال للنقل',transfer_receive:'استلام بعد النقل',
-  release_request:'إرسال المبلغ للصندوق',release_cancel:'إلغاء طلب أمر الخروج',payment:'سداد في الصندوق',exit_order:'أمر خروج',gate_exit:'خروج من البوابة',exit_prep:'تجهيز الحارس للمركبة',exit_void:'إلغاء أمر الخروج',exit_direct_invoice:'أمر خروج مباشر من فاتورة',exit_no_invoice:'أمر خروج بدون فاتورة',release_void:'إلغاء الطلب والفاتورة',
+  release_request:'إرسال المبلغ للصندوق',release_cancel:'إلغاء طلب أمر الخروج',payment:'سداد في الصندوق',exit_order:'أمر خروج',gate_exit:'خروج من البوابة',exit_prep:'تجهيز الحارس للمركبة',exit_waiver:'موافقة العميل على إقرار الاستلام',exit_void:'إلغاء أمر الخروج',exit_direct_invoice:'أمر خروج مباشر من فاتورة',exit_no_invoice:'أمر خروج بدون فاتورة',release_void:'إلغاء الطلب والفاتورة',
   handover_upload:'رفع نموذج تسليم المركبة',location_edit:'تعديل موقع المركبة',vehicle_delete:'حذف ملف المركبة',handover_override:'اعتماد المدير لنموذج التسليم',
   voucher_payment:'أمر صرف',voucher_receipt:'سند قبض',voucher_pay:'تنفيذ الصرف',voucher_cancel:'إلغاء سند',voucher_notes:'تعديل الملاحظات',voucher_staff_sign:'توقيع الموظف',voucher_party_sign:'توقيع الطرف الآخر'}[a] || a; }
 var AUDIT_F = {impound_no:'رقم الإيواء',plate:'اللوحة',vin:'رقم الهيكل',make_model:'النوع',model_year:'الموديل',color:'اللون',vehicle_class:'التصنيف',
@@ -1798,9 +1798,24 @@ function releaseBlock(r, current){
         + '<button class="btn danger" data-xc="all" data-id="'+r.id+'">إلغاء الطلب والفاتورة</button></div>';
     }
   }
+  h += waiverBox(r, current);
   return h + '</div>';
 }
 function bindRelease(v, cur, reload){
+  Array.prototype.forEach.call(document.querySelectorAll('[data-wv-wa]'), function(b){
+    b.onclick = function(){
+      var r = (cur && cur.id === +b.getAttribute('data-wv-wa')) ? cur : null; if(!r) return;
+      var ph = waPhone($('wvPh').value);
+      if(!ph){ toast('اكتب جوال العميل', 3000); return; }
+      window.open('https://wa.me/' + ph + '?text=' + encodeURIComponent(waiverMsg(r)), '_blank');
+    };
+  });
+  Array.prototype.forEach.call(document.querySelectorAll('[data-wv-copy]'), function(b){
+    b.onclick = function(){
+      var u = b.getAttribute('data-wv-copy');
+      (navigator.clipboard ? navigator.clipboard.writeText(u) : Promise.reject()).then(function(){ toast('📋 نُسخ رابط الإقرار'); }, function(){ window.prompt('انسخ الرابط:', u); });
+    };
+  });
   if($('rSend')) $('rSend').onclick = function(){
     var amt = parseFloat(String($('rAmt').value).replace(/[٠-٩]/g, function(d){ return '٠١٢٣٤٥٦٧٨٩'.indexOf(d); }).replace(',', '.'));
     if(!(amt > 0)){ $('rMsg').innerHTML = '<div class="msg err">اكتب المبلغ المتفق عليه</div>'; return; }
@@ -1976,6 +1991,7 @@ function viewPrint(V, p){
     var msg = isExit
       ? ORG.name+'\nأمر خروج مركبة '+vehName(v)+'\nرمز الخروج: '+r.exit_code+'\nالموقع: '+v.site_name+'\nصالح حتى: '+fmtDT(r.exit_expires_at)+(r.invoice_label ? '\nالفاتورة: '+r.invoice_label : '')
         +'\nباركود الخروج (اعرضه على الحارس): '+exitQrPage(r.exit_code)
+        +(r.waiver_token && !r.waiver_signed ? '\n\nقبل الاستلام: تأكد من حالة المركبة في الحجز، ثم وافق على إقرار الاستلام من هذا الرابط (لا تخرج المركبة قبل الموافقة):\n'+waiverUrl(r) : '')
       : ORG.name+'\nفاتورة إيواء '+r.invoice_label+'\nالمركبة: '+vehName(v)+'\nالمبلغ: '+money(r.amount)+' ر.س — مسددة';
     var wa = 'https://wa.me/'+waPhone(r.customer_phone)+'?text='+encodeURIComponent(msg);
     V.innerHTML = '<div class="row noprint" style="margin-bottom:10px"><a class="btn ghost" href="#v/'+v.id+'">→ ملف المركبة</a><span class="grow"></span>'
@@ -1985,6 +2001,7 @@ function viewPrint(V, p){
       + (!isExit && r.edited_at ? '<p class="muted noprint" style="margin-bottom:8px">عُدّلت هذه الفاتورة: '+esc(r.edited_name||'')+' — '+fmtDT(r.edited_at)+'</p>' : '')
       + '<div class="card">' + doc + '</div>'
       + (isExit ? '<p class="muted noprint">'+esc(prepText(r))+' — يصل الأمر لحراس الموقع تلقائياً في تبويب «خروج مركبة».</p>' : '')
+      + (isExit && r.waiver_token ? '<p class="muted noprint">'+esc(waiverText(r))+(r.waiver_signed ? ' <a href="#waiver/'+v.id+'/'+r.id+'">عرض الإقرار</a>' : ' — رابط الإقرار داخل رسالة الواتساب.')+'</p>' : '')
       + (isExit && !r.customer_phone ? '<p class="muted noprint">العميل بلا جوال: اكتب له رمز الخروج على ورقة، والحارس يكتبه في شاشة «خروج مركبة».</p>' : '');
     if(isExit) qrSvg(gateUrl(r.exit_code)).then(function(svg){ if($('exitQr')) $('exitQr').innerHTML = svg; })
       .catch(function(){ if($('exitQr')) $('exitQr').outerHTML = '<div class="muted noprint">تعذّر رسم الباركود، الرمز يكفي.</div>'; });
@@ -2213,6 +2230,55 @@ function exitCodeFrom(raw){
   return m ? m[1] : '';
 }
 
+/* ---- إقرار استلام المركبة (إخلاء مسؤولية الحجز): يوافق عليه العميل برابط الواتساب ---- */
+function waiverUrl(r){ return location.origin + location.pathname.replace(/[^\/]*$/, '') + 'waiver.html?t=' + r.waiver_token; }
+function waiverText(r){
+  if(r.waiver_signed) return '✓ وافق العميل على إقرار الاستلام — ' + (r.waiver_name||'') + ' — ' + fmtDT(r.waiver_at);
+  if(!r.waiver_token) return '';
+  return r.waiver_required ? '⏳ بانتظار موافقة العميل على إقرار الاستلام (لا تخرج المركبة قبلها)' : 'إقرار الاستلام غير مطلوب لهذا الأمر (صدر قبل تفعيله)';
+}
+function waiverMsg(r){
+  var v = r.vehicle;
+  return 'السلام عليكم، مؤسسة الصميل — مركز إيواء المركبات.\nإقرار استلام المركبة ' + vehName(v) + (v.make_model ? ' — ' + v.make_model : '')
+    + '\nبعد التأكد من حالة المركبة في الحجز، افتح الرابط ووافق على الإقرار ووقّع، ثم يسلّمك الحارس المركبة:\n' + waiverUrl(r);
+}
+// في ملف المركبة: حالة الإقرار، وإرساله للعميل، أو عرضه بعد الموافقة
+function waiverBox(r, current){
+  if(!r.waiver_token) return '';
+  if(r.waiver_signed) return '<div class="msg ok" style="margin-top:8px">' + esc(waiverText(r)) + ' <a href="#waiver/'+r.vehicle_id+'/'+r.id+'">عرض الإقرار</a></div>';
+  if(!current || r.state !== 'exit_issued' || r.exit_used_at) return '';
+  return '<div class="msg warn" style="margin-top:8px">' + esc(waiverText(r))
+    + '<div class="row" style="margin-top:6px"><input id="wvPh" class="grow mono" inputmode="tel" placeholder="جوال العميل" value="'+esc(r.customer_phone||'')+'" style="border:1px solid var(--line);border-radius:9px;padding:8px 10px;min-width:120px">'
+    + '<button class="btn ok" data-wv-wa="'+r.id+'">📱 إرسال الإقرار واتساب</button>'
+    + '<button class="btn ghost" data-wv-copy="'+esc(waiverUrl(r))+'">📋 نسخ الرابط</button>'
+    + '<a class="btn ghost" target="_blank" rel="noopener" href="'+esc(waiverUrl(r))+'">فتح على هذا الجهاز</a></div></div>';
+}
+// الإقرار الموقّع للعرض والطباعة (بنفس صياغة النموذج الورقي)
+function waiverDoc(r){
+  var v = r.vehicle;
+  function f(x){ return '<b style="border-bottom:1px dotted var(--ink);padding:0 6px">'+esc(x||'—')+'</b>'; }
+  return '<div class="doc" style="line-height:2.2"><div class="row"><div class="grow"><h2 style="margin:0">'+esc(ORG.name)+'</h2></div>'
+    + '<div style="text-align:left"><b>نموذج استلام</b><div>بتاريخ: <bdi dir="ltr" class="mono">'+esc(fmtDate(r.waiver_at).replace(/[\u200e\u200f]/g,'').split('/').reverse().join('/'))+'</bdi>م</div></div></div><hr>'
+    + '<h3 style="margin:6px 0 12px">استلام (مركبة)</h3>'
+    + '<p>أقر أنا / الاسم: '+f(r.waiver_name)+' &nbsp; الجنسية: '+f(r.waiver_nationality)+'</p>'
+    + '<p>رقم الهوية: <span class="mono">'+f(r.waiver_id_no)+'</span></p>'
+    + '<p>بأنني استلمت المركبة التابعة لي من الحجز دون أدنى مسؤولية على الحجز، بعد التأكد من حالتها، والمحجوزة برقم أمر السحب ( <span class="mono">'+esc(v.impound_no||'—')+'</span> )</p>'
+    + '<p>وهي من نوع: '+f(v.make_model)+' &nbsp; رقم اللوحة: <span class="mono">'+f(v.plate)+'</span> &nbsp; اللون: '+f(v.color)+'</p>'
+    + '<h3 style="margin:16px 0 6px;text-decoration:underline">المقر بما فيه</h3>'
+    + '<p>الاسم: '+f(r.waiver_name)+'</p><p>الهوية: <span class="mono">'+f(r.waiver_id_no)+'</span></p><p>الجوال: <span class="mono">'+f(r.waiver_phone)+'</span></p>'
+    + '<p>التوقيع:</p>' + (r.waiver_sig ? '<img src="'+r.waiver_sig+'" alt="التوقيع" style="max-width:260px;height:90px;object-fit:contain;display:block">' : '')
+    + '<p class="muted">وافق العميل ووقّع إلكترونياً برابط أمر الخروج — '+esc(fmtDT(r.waiver_at))+'</p></div>';
+}
+function viewWaiver(V, p){
+  var vid = parseInt(p[0],10), rid = parseInt(p[1],10);
+  V.innerHTML = '<div class="center muted">جارٍ التحميل…</div>';
+  rpc('imp_waiver_get', {p_release:rid}).then(function(r){
+    if(!r.waiver_signed) throw new Error('لم يوافق العميل على الإقرار بعد');
+    V.innerHTML = '<div class="row noprint" style="margin-bottom:10px"><a class="btn ghost" href="#v/'+(r.vehicle_id||vid)+'">→ ملف المركبة</a><span class="grow"></span>'
+      + '<button class="btn" onclick="window.print()">طباعة</button></div><div class="card">' + waiverDoc(r) + '</div>';
+  }).catch(function(e){ fail(V,e); });
+}
+
 /* ---- تجهيز المركبة عند أمر الخروج: يصل لكل حراس موقعها ---- */
 function prepText(r){
   if(r.prep_state === 'ready') return '✓ جاهزة في الموقع — ' + (r.prep_name||'') + ' ' + fmtDT(r.prep_at) + (r.prep_note ? ' — ' + r.prep_note : '');
@@ -2264,7 +2330,8 @@ function prepList(){
       return '<li style="cursor:default;flex-wrap:wrap"><div class="grow"><div class="t"><span class="mono">'+esc(vehName(v))+'</span> · '+esc([v.make_model, v.color].filter(Boolean).join(' ')||'—')+'</div>'
         + '<div class="s">'+esc(v.site_name||'')+(v.bay?' — المربع '+esc(v.bay):'')+(v.impound_no?' — إيواء <span class="mono">'+esc(v.impound_no)+'</span>':'')
         + (v.vin?' — هيكل <span class="mono">'+esc(v.vin)+'</span>':'')+' — صدر '+fmtDT(r.exit_issued_at)+'</div>'
-        + '<div class="s" style="margin-top:4px">'+esc(prepText(r))+'</div></div>'
+        + '<div class="s" style="margin-top:4px">'+esc(prepText(r))+'</div>'
+        + (r.waiver_token && r.waiver_required || r.waiver_signed ? '<div class="s" style="margin-top:2px">'+esc(waiverText(r))+'</div>' : '') + '</div>'
         + (can('guard','dhahban') ? '<div class="row"><button class="btn ok" data-prep="'+r.id+'" data-st="ready">✓ جاهزة في الموقع</button><button class="btn ghost" data-prep="'+r.id+'" data-st="problem">مشكلة</button></div>' : '')
         + '</li>';
     }).join('') + '</ul>';
@@ -2309,6 +2376,12 @@ function viewGate(V, p){
       + kv('العميل', [r.customer_name, r.customer_phone].filter(Boolean).join(' — '))
       + kv('الفاتورة', r.invoice_label, true) + kv('صالح حتى', fmtDT(r.exit_expires_at))
       + (used ? kv('خرجت', (r.used_name||'') + ' — ' + fmtDT(r.exit_used_at)) : '') + prepKv(r) + '</dl>';
+    if(r.waiver_signed) h += '<div class="card" style="margin:10px 0 0;border:1px solid var(--line)"><h2 style="font-size:16px">✓ إقرار الاستلام — وافق العميل</h2>'
+      + '<dl class="kv">' + kv('الاسم', r.waiver_name) + kv('الجنسية', r.waiver_nationality) + kv('رقم الهوية', r.waiver_id_no, true) + kv('الجوال', r.waiver_phone, true) + kv('وقت الموافقة', fmtDT(r.waiver_at)) + '</dl>'
+      + (r.waiver_sig ? '<img src="'+r.waiver_sig+'" alt="توقيع العميل" style="max-width:240px;height:80px;object-fit:contain;display:block;margin:6px 0">' : '')
+      + '<p class="muted">طابق الاسم ورقم الهوية مع هوية مستلم المركبة. <a href="#waiver/'+v.id+'/'+r.id+'">طباعة الإقرار</a></p></div>';
+    else if(r.waiver_required && !used && r.state === 'exit_issued') h += '<div class="msg warn" style="margin-top:10px">⏳ لم يوافق العميل على إقرار الاستلام بعد. بعد أن يتأكد من حالة المركبة يفتح الرابط من رسالة الواتساب ويوقّع، ثم اضغط «تحقق» مرة أخرى.'
+      + (r.waiver_token ? '<div class="row" style="margin-top:6px"><a class="btn ghost" target="_blank" rel="noopener" href="'+esc(waiverUrl(r))+'">العميل بلا واتساب؟ افتح الإقرار على هذا الجهاز</a></div>' : '') + '</div>';
     if(r.gate_ok && can('guard','dhahban','accountant')) h += '<p class="muted" style="margin:8px 0">طابق اللوحة ورقم الهيكل مع المركبة قبل التأكيد.</p><button class="btn ok big" id="gOut">✓ تأكيد خروج المركبة</button>';
     h += ' <a class="btn ghost" href="#v/'+v.id+'">ملف المركبة</a></div>';
     $('gRes').innerHTML = h;
