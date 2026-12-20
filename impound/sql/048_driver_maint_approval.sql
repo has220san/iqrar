@@ -7,10 +7,10 @@
 --    بعد اعتماده تصل إلى أمين الصندوق (المحاسب) للاعتماد النهائي. لا يعتمدها المحاسب قبل ذلك.
 --    المدير يستطيع الاعتماد الأولي والنهائي.
 --    المراجع يُحدَّد من «الموظفون» (المدير) بخانة «مراجع فواتير الصيانة»، أياً كان دوره.
--- 2) نسبة التحمّل: أمين الصندوق يحدد نسبة يتحمّلها السائق من الفاتورة عند الاعتماد النهائي.
---    للسائق نسبة افتراضية (يغيّرها المحاسب من كشف السائق) تُقترح تلقائياً لفواتير الصيانة،
---    ويمكن تغييرها لكل فاتورة. ما يدخل رصيد السائق (له) = قيمة الفاتورة × (100 − النسبة) ÷ 100.
---    تُحفظ قيمة الفاتورة الكاملة والنسبة على القيد وتظهر في الكشف.
+-- 2) نسبة التحمّل: نسبة ثابتة لكل سائق يحددها أمين الصندوق مرة واحدة من كشف السائق،
+--    وتُطبَّق تلقائياً على كل فاتورة صيانة له عند الاعتماد النهائي (لا تُكتب لكل فاتورة).
+--    ما يدخل رصيد السائق (له) = قيمة الفاتورة × (100 − النسبة) ÷ 100. الفواتير الأخرى (الوقود…) بلا تحمّل.
+--    تُحفظ قيمة الفاتورة الكاملة والنسبة المطبّقة على القيد وتظهر في الكشف (تغيير النسبة لاحقاً لا يغيّر ما اعتُمد).
 -- الفواتير المرفوعة قبل هذا الملف لا تتغيّر (تبقى عند المحاسب مباشرة).
 -- =====================================================================
 
@@ -113,10 +113,9 @@ begin
 end $$;
 
 -- ---------- اعتماد أمين الصندوق: مثل 021، مع نسبة التحمّل وشرط الاعتماد الأولي ----------
--- p_amount: للفاتورة = قيمتها كاملة، وللمشوار = الأجرة. p_pct: نسبة تحمّل السائق من الفاتورة (0–100)
-drop function if exists public.imp_da_review(text, bigint, text, numeric, text);
-create or replace function public.imp_da_review(p_token text, p_id bigint, p_action text, p_amount numeric default null,
-                                                p_note text default '', p_pct numeric default null)
+-- p_amount: للفاتورة = قيمتها كاملة، وللمشوار = الأجرة. نسبة التحمّل تؤخذ من السائق لفواتير الصيانة
+drop function if exists public.imp_da_review(text, bigint, text, numeric, text, numeric);
+create or replace function public.imp_da_review(p_token text, p_id bigint, p_action text, p_amount numeric default null, p_note text default '')
 returns jsonb language plpgsql security definer set search_path = public as $$
 declare s public.imp_staff; e public.imp_da_entries; is_debit boolean; g numeric; pct numeric;
 begin
@@ -134,8 +133,7 @@ begin
     if e.kind = 'expense' and not is_debit then
       g := coalesce(p_amount, e.credit);
       if g is null or g <= 0 then raise exception 'اكتب قيمة الفاتورة قبل الاعتماد'; end if;
-      pct := coalesce(p_pct, case when e.is_maint then (select bear_pct from imp_drivers where id = e.driver_id) end, 0);
-      if pct < 0 or pct > 100 then raise exception 'نسبة التحمّل بين 0 و 100'; end if;
+      pct := case when e.is_maint then coalesce((select bear_pct from imp_drivers where id = e.driver_id), 0) else 0 end;
       update imp_da_entries set status='approved', gross = round(g, 2), bear_pct = round(pct, 2),
         credit = round(g * (100 - pct) / 100, 2), debit = 0,
         reviewed_by=s.username, reviewed_at=now(), review_note=coalesce(p_note,'')
@@ -163,7 +161,7 @@ begin
   return jsonb_build_object('ok',true);
 end $$;
 
--- ---------- ما ينتظر المحاسب: مثل 009، مع اسم المعتمد الأولي ونسبة السائق الافتراضية ----------
+-- ---------- ما ينتظر المحاسب: مثل 009، مع اسم المعتمد الأولي ونسبة تحمّل السائق ----------
 create or replace function public.imp_da_pending(p_token text) returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare s public.imp_staff;
@@ -177,7 +175,7 @@ begin
           where e.status='pending' or (e.needs_review and e.status<>'rejected'));
 end $$;
 
--- ---------- كشف السائق: مثل 009، مع نسبة التحمّل الافتراضية واسم المعتمد الأولي ----------
+-- ---------- كشف السائق: مثل 009، مع نسبة التحمّل واسم المعتمد الأولي ----------
 create or replace function public.imp_da_statement(p_token text, p_driver bigint default null, p_month text default '')
 returns jsonb language plpgsql security definer set search_path = public as $$
 declare s public.imp_staff; did bigint; m0 date; m1 date;
@@ -203,7 +201,7 @@ begin
          and (m0 is null or (e.entry_date >= m0 and e.entry_date < m1))));
 end $$;
 
--- ---------- نسبة التحمّل الافتراضية للسائق (المحاسب والمدير) ----------
+-- ---------- نسبة التحمّل الثابتة للسائق (المحاسب والمدير) ----------
 create or replace function public.imp_da_set_bear_pct(p_token text, p_driver bigint, p_pct numeric) returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare s public.imp_staff; old numeric;

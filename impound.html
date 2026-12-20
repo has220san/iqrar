@@ -2481,9 +2481,8 @@ function daReviewList(list){
       + (e.status === 'pending'
           ? (waitPre && ME.role !== 'manager'
               ? '<span class="muted" style="font-size:13px">تصلك بعد الاعتماد الأولي</span><button class="btn ghost" onclick="daReview('+e.id+',\'reject\')">رفض</button>'
-              : '<input '+inp+'90px" id="ra'+e.id+'" value="'+(amt||'')+'" placeholder="'+(isExp?'قيمة الفاتورة':'الأجرة')+'" inputmode="decimal"'+(isExp?' oninput="daNet('+e.id+')"':'')+'>'
-                + (isExp ? '<label class="muted" style="font-size:13px" title="نسبة يتحمّلها السائق من الفاتورة">تحمّل السائق <input '+inp+'58px" id="rp'+e.id+'" value="'+pct+'" inputmode="decimal" oninput="daNet('+e.id+')">%</label>'
-                         + '<span class="muted" style="font-size:13px" id="rn'+e.id+'">'+daNetText(amt, pct)+'</span>' : '')
+              : '<input '+inp+'90px" id="ra'+e.id+'" value="'+(amt||'')+'" placeholder="'+(isExp?'قيمة الفاتورة':'الأجرة')+'" inputmode="decimal"'+(isExp && pct?' oninput="daNet('+e.id+')"':'')+'>'
+                + (isExp && pct ? '<span class="muted" style="font-size:13px" data-pct="'+pct+'" id="rp'+e.id+'">تحمّل السائق '+pct+'% · <span id="rn'+e.id+'">'+daNetText(amt, pct)+'</span></span>' : '')
                 + '<button class="btn ok" onclick="daReview('+e.id+',\'approve\')">اعتماد</button><button class="btn ghost" onclick="daReview('+e.id+',\'reject\')">رفض</button>')
           : '<button class="btn ghost" onclick="daReview('+e.id+',\'checked\')">تم التدقيق</button><button class="btn ghost" onclick="go(\'#acct/'+e.driver_id+'?m='+e.entry_date.slice(0,7)+'\')">فتح الكشف</button>')
       + '</li>'; }).join('') + '</ul>';
@@ -2497,10 +2496,8 @@ function daDesc(e){
 function daReview(id, action){
   var note = '', amt = null;
   if(action === 'reject'){ note = window.prompt('سبب الرفض (يظهر للسائق):') || ''; if(!note.trim()) return; }
-  var pct = null;
-  if(action === 'approve'){ amt = parseFloat(($('ra'+id)||{}).value); if(!(amt > 0)){ toast('اكتب المبلغ المعتمد'); return; }
-    if($('rp'+id)){ pct = parseFloat($('rp'+id).value || '0'); if(isNaN(pct) || pct < 0 || pct > 100){ toast('نسبة التحمّل بين 0 و 100'); return; } } }
-  rpc('imp_da_review', {p_id:id, p_action:action, p_amount:amt, p_note:note, p_pct:pct})
+  if(action === 'approve'){ amt = parseFloat(($('ra'+id)||{}).value); if(!(amt > 0)){ toast('اكتب المبلغ المعتمد'); return; } }
+  rpc('imp_da_review', {p_id:id, p_action:action, p_amount:amt, p_note:note})
     .then(function(){ toast('✓ تم'); route(); }).catch(function(e){ toast(e.message, 4000); });
 }
 function daDelete(id){
@@ -2519,7 +2516,7 @@ function daPhotos(a){
 
 /* نسبة التحمّل: ما يدخل رصيد السائق = قيمة الفاتورة × (100 − النسبة) ÷ 100 */
 function daNetText(g, pct){ g = +g || 0; pct = +pct || 0; return pct > 0 && g > 0 ? 'يُضاف لرصيده ' + money(Math.round(g * (100 - pct)) / 100) : ''; }
-function daNet(id){ var n = $('rn'+id); if(n) n.textContent = daNetText(parseFloat($('ra'+id).value), parseFloat($('rp'+id).value)); }
+function daNet(id){ var n = $('rn'+id); if(n) n.textContent = daNetText(parseFloat($('ra'+id).value), parseFloat($('rp'+id).getAttribute('data-pct'))); }
 function daStatusText(e){
   if(e.status === 'pending' && e.is_maint) return e.pre_at ? 'اعتُمدت أولياً — بانتظار أمين الصندوق' : 'بانتظار الاعتماد الأولي';
   return DA_STATUS[e.status];
@@ -2603,9 +2600,9 @@ function viewAcct(V, args){
     V.innerHTML = '<div class="card"><div class="row"><div class="grow"><h2 style="margin:0">'+esc(st.driver.name)+'</h2>'
       + (isAcc ? '<a class="muted" href="#accounts">← كل السائقين</a>' : '<div class="muted">حسابك لدى المؤسسة</div>') + '</div>'
       + '<div style="text-align:center"><div class="muted">الرصيد الآن</div><div class="display mono" style="font-size:30px;font-weight:900;color:'+(st.balance<0?'var(--danger)':'var(--ok)')+'">'+money(Math.abs(st.balance))+'</div><div class="muted">'+(balWord(st.balance) ? (st.balance>0?'لك (مستحق لك)':'عليك') : 'لا رصيد')+'</div></div></div>'
-      + (isAcc ? '<div class="row" style="margin-top:10px;align-items:center;gap:8px"><span class="muted">نسبة تحمّل السائق من فواتير الصيانة</span>'
+      + (isAcc ? '<div class="row" style="margin-top:10px;align-items:center;gap:8px"><span class="muted">نسبة تحمّل السائق الثابتة من فواتير الصيانة</span>'
           + '<input id="daBear" class="mono" style="width:70px;border:1px solid var(--line);border-radius:8px;padding:6px" inputmode="decimal" value="'+(+st.driver.bear_pct||0)+'">%'
-          + '<button class="btn ghost" id="daBearSave">حفظ النسبة</button><span class="muted" style="font-size:12px">تُقترح عند اعتماد فواتير صيانته، ويمكن تغييرها لكل فاتورة.</span></div>' : '')
+          + '<button class="btn ghost" id="daBearSave">حفظ النسبة</button><span class="muted" style="font-size:12px">تُحدَّد مرة واحدة وتُطبَّق تلقائياً على كل فاتورة صيانة له عند اعتمادها.</span></div>' : '')
       + (+st.pending_amount ? '<div class="msg warn" style="margin-top:10px">بانتظار مراجعة المحاسب: <b class="mono">'+money(Math.abs(st.pending_amount))+'</b> — لا تدخل الرصيد حتى تُعتمد</div>' : '')
       + actions + '</div>'
       + '<div class="card"><div class="row" style="margin-bottom:8px"><h2 class="grow" style="margin:0">كشف '+esc(monthName(st.month))+'</h2>'
