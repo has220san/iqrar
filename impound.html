@@ -1200,12 +1200,17 @@ function ynSel(id, label, val, opts){ return '<div class="field"><label>'+label+
   + opts.map(function(o){ return '<option value="'+o[0]+'"'+(o[0]===val?' selected':'')+'>'+o[1]+'</option>'; }).join('') + '</select></div>'; }
 /* حقل نصي مع اقتراحات من أكثر القيم استخداماً، حتى تتوحد الكتابة */
 function optFld(id, label, val, key){ return '<div class="field"><label>'+label+'</label><input id="'+id+'" list="dl_'+key+'" autocomplete="off" value="'+esc(val==null?'':val)+'"><datalist id="dl_'+key+'"></datalist></div>'; }
-var _entryOpts = null;
+/* القوائم تُجلب من جديد مع كل فتح للنموذج، وإن تعذّر الجلب يُعاد عند الضغط على الحقل،
+   فلا يحتاج المستخدم إلى الخروج والدخول حتى تظهر القوائم أو القيم الجديدة. */
+var _entry = {opts:{}, ok:false, err:'', p:null};
 function loadEntryOpts(){
-  return (_entryOpts ? Promise.resolve(_entryOpts) : rpc('imp_entry_options').then(function(r){ _entryOpts = r; return r; })).then(function(r){
-    Object.keys(r).forEach(function(k){ var d = $('dl_'+k); if(d) d.innerHTML = r[k].map(function(x){ return '<option value="'+esc(x)+'">'; }).join(''); });
-    return r;
-  }).catch(function(){ return {}; });
+  if(_entry.p) return _entry.p;
+  _entry.p = rpc('imp_entry_options').then(function(r){
+    _entry.opts = r || {}; _entry.ok = true; _entry.err = '';
+    Object.keys(_entry.opts).forEach(function(k){ var d = $('dl_'+k); if(d) d.innerHTML = (_entry.opts[k]||[]).map(function(x){ return '<option value="'+esc(x)+'">'; }).join(''); });
+  }).catch(function(e){ _entry.err = (e && e.message) || 'تعذّر تحميل القائمة'; })
+  .then(function(){ _entry.p = null; COMBOS.forEach(function(k){ var i = $(k); if(i && document.activeElement === i && i._comboDraw) i._comboDraw(true); }); return _entry.opts; });
+  return _entry.p;
 }
 /* قائمة منسدلة يُختار منها، ويُكتب فيها للبحث، ومنها تُضاف قيمة جديدة إن لم تكن موجودة.
    القيمة المضافة تُحفظ في القائمة للجميع عند حفظ الملف. */
@@ -1215,18 +1220,26 @@ function comboFld(id, label, val, key){
 }
 var _comboAdded = {};
 function normAr(t){ return String(t||'').trim().replace(/[أإآ]/g,'ا').replace(/ة/g,'ه').replace(/ى/g,'ي').replace(/\s+/g,' ').toLowerCase(); }
-function comboBind(id, opts){
+function comboBind(id){
   var inp = $(id), w = $(id+'Wrap'), L = $(id+'List'), hint = $(id+'Hint'), key = w.getAttribute('data-key'), act = -1;
-  var all = function(){ var a = (opts[key]||[]).slice(); (_comboAdded[key]||[]).forEach(function(x){ if(a.indexOf(x)<0) a.unshift(x); });
+  var loaded = function(){ return _entry.ok && Array.isArray(_entry.opts[key]); };
+  var all = function(){ var a = (_entry.opts[key]||[]).slice(); (_comboAdded[key]||[]).forEach(function(x){ if(a.indexOf(x)<0) a.unshift(x); });
     if(inp.defaultValue && a.indexOf(inp.defaultValue)<0) a.unshift(inp.defaultValue); return a; };
-  var known = function(v){ return !v || all().indexOf(v) >= 0; };
+  // إن لم تُحمّل القائمة لا نمنع الحفظ بسببها
+  var known = function(v){ return !v || !loaded() || all().indexOf(v) >= 0; };
   var check = function(){ var v = inp.value.trim(), ok = known(v); w.classList.toggle('bad', !ok);
     hint.textContent = ok ? '' : 'غير موجودة في القائمة: اخترها من القائمة أو اضغط «إضافة»'; return ok; };
   var draw = function(showAll){
     var q = normAr(inp.value), a = all(), items = showAll || !q ? a : a.filter(function(x){ return normAr(x).indexOf(q) >= 0; });
     var v = inp.value.trim(), h = items.slice(0, 80).map(function(x, i){ return '<div data-v="'+esc(x)+'"'+(i===act?' class="on"':'')+'>'+esc(x)+'</div>'; }).join('');
     if(v && a.indexOf(v) < 0) h += '<div class="add" data-add="1">➕ إضافة «'+esc(v)+'» للقائمة</div>';
-    if(!h) h = '<div class="none">القائمة فارغة. اكتب القيمة ثم اضغط إضافة</div>';
+    if(!loaded()){
+      h = (_entry.p ? '<div class="none">جارٍ تحميل القائمة…</div>'
+         : _entry.ok ? '<div class="none">هذه القائمة غير مفعّلة بعد في قاعدة البيانات</div>'
+         : '<div class="add" data-retry="1">⟳ تعذّر تحميل القائمة. اضغط لإعادة المحاولة</div>')
+        + (v && a.indexOf(v) < 0 ? '<div class="add" data-add="1">➕ إضافة «'+esc(v)+'» للقائمة</div>' : '');
+    }
+    else if(!h) h = '<div class="none">القائمة فارغة. اكتب القيمة ثم اضغط إضافة</div>';
     L.innerHTML = h; w.classList.add('open');
   };
   var pick = function(val, added){
@@ -1234,18 +1247,20 @@ function comboBind(id, opts){
     inp.value = val; w.classList.remove('open'); act = -1; check();
     inp.dispatchEvent(new Event('input', {bubbles:true}));
   };
-  inp.addEventListener('focus', function(){ act = -1; draw(true); });
+  inp._comboDraw = draw;
+  inp.addEventListener('focus', function(){ act = -1; if(!_entry.ok && !_entry.p) loadEntryOpts(); draw(true); });
   inp.addEventListener('input', function(e){ if(e.isTrusted){ act = -1; draw(false); } w.classList.remove('bad'); hint.textContent=''; });
   inp.addEventListener('keydown', function(e){
-    var n = L.querySelectorAll('div[data-v],div[data-add]');
+    var n = L.querySelectorAll('div[data-v],div[data-add],div[data-retry]');
     if(e.key === 'ArrowDown' || e.key === 'ArrowUp'){ e.preventDefault(); if(!w.classList.contains('open')) draw(true);
       act = Math.max(0, Math.min(n.length-1, act + (e.key==='ArrowDown'?1:-1)));
       n.forEach(function(x,i){ x.classList.toggle('on', i===act); }); if(n[act]) n[act].scrollIntoView({block:'nearest'}); }
-    else if(e.key === 'Enter' && w.classList.contains('open') && n[act]){ e.preventDefault(); n[act].dispatchEvent(new Event('mousedown')); }
+    else if(e.key === 'Enter' && w.classList.contains('open') && n[act]){ e.preventDefault(); n[act].dispatchEvent(new Event('mousedown', {bubbles:true})); }
     else if(e.key === 'Escape') w.classList.remove('open');
   });
   L.addEventListener('mousedown', function(e){ e.preventDefault();
-    var t = e.target.closest ? e.target.closest('div[data-v],div[data-add]') : e.target; if(!t || !t.getAttribute) return;
+    var t = e.target.closest ? e.target.closest('div[data-v],div[data-add],div[data-retry]') : e.target; if(!t || !t.getAttribute) return;
+    if(t.getAttribute('data-retry')){ loadEntryOpts(); draw(true); return; }
     if(t.getAttribute('data-add')) pick(inp.value.trim(), true); else if(t.hasAttribute('data-v')) pick(t.getAttribute('data-v'), false); });
   inp.addEventListener('blur', function(){ w.classList.remove('open'); inp.value = inp.value.trim(); check(); });
   return check;
@@ -1293,7 +1308,8 @@ function bindEdit(v){
   EDIT_FIELDS.forEach(function(k){ $(k).addEventListener($(k).tagName === 'SELECT' ? 'change' : 'input', function(){ editDraftSave(v); }); });
   _comboAdded = {};
   var comboChecks = [];
-  loadEntryOpts().then(function(r){ if(!$('eMake')) return; COMBOS.forEach(function(k){ comboChecks.push(comboBind(k, r || {})); }); });
+  COMBOS.forEach(function(k){ comboChecks.push(comboBind(k)); });
+  loadEntryOpts();
   $('eVinNs').addEventListener('change', function(){ editDraftSave(v); });
   $('eVin').oninput = vinCheck; $('eVinNs').onchange = vinCheck; vinCheck();
   var chk = function(){
@@ -1320,7 +1336,6 @@ function bindEdit(v){
       driver_id:$('eDrv').value, driver2_name: $('eDrv2').value.trim()}})
     .then(function(r){
       try{ localStorage.removeItem(editKey(v)); }catch(e){}
-      _entryOpts = null;  // القيم المضافة تظهر في القوائم بعد الحفظ
       toast('✓ تم الحفظ');
       if(v.status === 1 && /^#review/.test(window._from||'')) go('#review'); else viewVehicle($('view'), [v.id]);
     }).catch(function(e){ b.disabled=false; $('eMsg').innerHTML = '<div class="msg err">'+esc(e.message)+'</div>'; });
