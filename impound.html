@@ -316,7 +316,18 @@ function days(d){ if(!d) return ''; return Math.max(0, Math.floor((Date.now()-ne
 function uuid(){ return (crypto.randomUUID ? crypto.randomUUID() : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g,function(c){var r=Math.random()*16|0;return (c=='x'?r:(r&3|8)).toString(16);})); }
 function can(){ for(var i=0;i<arguments.length;i++) if(ME.role===arguments[i]) return true; return ME.role==='manager'; }
 function statusTag(s){ return '<span class="tag s'+s+'">'+esc(STATUS[s]||s)+'</span>'; }
-function isNetErr(e){ return e && (e.net || e.name==='TypeError'); }
+function isNetErr(e){ return e && (e.net || e.name==='TypeError' || e.name==='AbortError'); }
+/* طلب بمهلة: إن علِق الاتصال (شبكة ضعيفة) يُلغى بعد المهلة ويُعامل كانقطاع، فتبقى العملية محفوظة وتُعاد لاحقاً بدل أن يعلق الزر والطابور */
+function fetchT(url, opts, ms, read){
+  var ctl = window.AbortController ? new AbortController() : null, tm = null;
+  if(ctl){ opts = Object.assign({}, opts, {signal: ctl.signal}); tm = setTimeout(function(){ ctl.abort(); }, ms || 30000); }
+  function done(){ clearTimeout(tm); }
+  return fetch(url, opts)
+    .catch(function(){ done(); var x=new Error('لا يوجد اتصال بالشبكة'); x.net=true; throw x; })
+    .then(function(r){ return Promise.resolve(read ? read(r) : r)
+      .catch(function(e){ if(e && e.name==='AbortError'){ var x=new Error('انقطع الاتصال أثناء الإرسال'); x.net=true; throw x; } throw e; })
+      .then(function(v){ done(); return v; }, function(e){ done(); throw e; }); });
+}
 
 function friendly(msg){
   if(/SESSION_EXPIRED/.test(msg)) return 'انتهت الجلسة. سجّل الدخول من الصفحة الرئيسية.';
@@ -326,13 +337,14 @@ function friendly(msg){
 }
 
 function rpc(fn, args){
-  return fetch(API_URL + '/rest/v1/rpc/' + fn, {
+  return fetchT(API_URL + '/rest/v1/rpc/' + fn, {
     method:'POST',
     headers:{'apikey':API_KEY,'Authorization':'Bearer '+API_KEY,'Content-Type':'application/json'},
     body: JSON.stringify(Object.assign({p_token: token}, args||{}))
-  }).catch(function(e){ var x=new Error('لا يوجد اتصال بالشبكة'); x.net=true; throw x; })
-  .then(function(res){
-    return res.text().then(function(t){
+  }, 90000, function(res){ return res.text().then(function(t){ return {res:res, t:t}; }); })
+  .then(function(o){
+    var res = o.res;
+    return Promise.resolve(o.t).then(function(t){
       var j=null; try{ j = t ? JSON.parse(t) : null; }catch(e){}
       if(!res.ok){
         var m = (j && (j.message || j.hint)) || ('خطأ من الخادم ' + res.status);
@@ -345,10 +357,12 @@ function rpc(fn, args){
 }
 
 function filesFn(body){
-  return fetch(FILES_FN, {method:'POST', headers:{'Content-Type':'application/json','apikey':API_KEY},
-                          body: JSON.stringify(Object.assign({token: token}, body))})
-    .catch(function(){ var x=new Error('لا يوجد اتصال بالشبكة'); x.net=true; throw x; })
-    .then(function(r){ return r.json().then(function(j){ if(!r.ok) throw new Error(friendly(j.error||'تعذّر الوصول للصور')); return j; }); });
+  return fetchT(FILES_FN, {method:'POST', headers:{'Content-Type':'application/json','apikey':API_KEY},
+                          body: JSON.stringify(Object.assign({token: token}, body))}, 30000,
+      function(r){ return r.text().then(function(t){ return {r:r, t:t}; }); })
+    .then(function(o){ var j = null; try{ j = o.t ? JSON.parse(o.t) : null; }catch(e){}
+      if(!o.r.ok){ var x = new Error(friendly((j && j.error) || ('تعذّر الوصول للصور (' + o.r.status + ')'))); if(o.r.status >= 500) x.net = true; throw x; }
+      return j || {}; });
 }
 
 /* روابط عرض الصور (مؤقتة) */
@@ -464,7 +478,7 @@ function phStore(p){ if(!p) return p; var o = Object.assign({}, p); delete o.blo
 function phLoad(p){ if(!p || !p.blob) return null; p.blobUrl = URL.createObjectURL(p.blob); return p; }
 function obDel(k){ return db().then(function(d){ return new Promise(function(ok){ var t=d.transaction('outbox','readwrite'); t.objectStore('outbox').delete(k); t.oncomplete=ok; t.onerror=ok; }); }); }
 
-var obBusy = false;
+var obBusy = false, obSending = {};
 function refreshOutboxBtn(){
   obAll().then(function(all){
     var b = $('outboxBtn');
@@ -475,18 +489,28 @@ function refreshOutboxBtn(){
 
 /* يرفع الصور ثم يسجل العملية. يُعاد بأمان: الصور المرفوعة لا تُرفع مرتين، والخادم يمنع تكرار الملف */
 function sendItem(it){
+  if(obSending[it.client_ref]) return obSending[it.client_ref];
+  var run = sendItemNow(it);
+  obSending[it.client_ref] = run;
+  function clear(){ delete obSending[it.client_ref]; }
+  run.then(clear, clear);
+  return run;
+}
+function sendItemNow(it){
   var pending = it.photos.filter(function(p){ return !p.path; });
   var chain = Promise.resolve();
   if(pending.length){
     chain = filesFn({action:'upload', count: pending.length}).then(function(j){
-      return pending.reduce(function(pr, p, i){
-        return pr.then(function(){
-          var u = j.uploads[i];
-          return fetch(u.url, {method:'PUT', headers:{'Content-Type':'image/jpeg','x-upsert':'false'}, body:p.blob})
-            .catch(function(){ var x=new Error('لا يوجد اتصال بالشبكة'); x.net=true; throw x; })
-            .then(function(r){ if(!r.ok) throw new Error('تعذّر رفع صورة (' + r.status + ')'); p.path = u.path; return obPut(it); });
-        });
-      }, Promise.resolve());
+      /* ثلاث صور معاً بدل واحدة تلو الأخرى، ولكل صورة مهلة دقيقتين */
+      var next = 0, failed = false;
+      function worker(){
+        if(failed || next >= pending.length) return Promise.resolve();
+        var i = next++, p = pending[i], u = j.uploads[i];
+        return fetchT(u.url, {method:'PUT', headers:{'Content-Type':'image/jpeg','x-upsert':'false'}, body:p.blob}, 120000)
+          .then(function(r){ if(!r.ok){ var x = new Error('تعذّر رفع صورة (' + r.status + ')'); if(r.status >= 500) x.net = true; throw x; } p.path = u.path; return obPut(it); })
+          .then(worker, function(e){ failed = true; throw e; });
+      }
+      return Promise.all([worker(), worker(), worker()]);
     });
   }
   return chain.then(function(){
@@ -512,8 +536,11 @@ function processOutbox(){
   return obAll().then(function(all){
     return all.reduce(function(pr, it){
       return pr.then(function(){
+        if(obSending[it.client_ref]) return;   // قيد الإرسال الآن من شاشة الإيواء
         return sendItem(it).then(function(){ toast('تم إرسال عملية محفوظة: ' + (it.label||'')); })
-          .catch(function(e){ if(!isNetErr(e)){ it.error = e.message; return obPut(it); } });
+          .catch(function(e){ if(!isNetErr(e)){ it.error = e.message; return obAll().then(function(now){
+            /* لا نعيد عملية حُذفت أثناء الإرسال */
+            if(now.some(function(x){ return x.client_ref === it.client_ref; })) return obPut(it); }); } });
       });
     }, Promise.resolve());
   }).catch(function(){}).then(function(){ obBusy = false; refreshOutboxBtn(); });
@@ -526,10 +553,9 @@ function submitOp(it, onDone){
   it.created = Date.now();
   return obPut(it).then(function(){
     refreshOutboxBtn();
-    obBusy = true;
-    return sendItem(it).then(function(res){ obBusy=false; refreshOutboxBtn(); onDone(res, false); })
+    return sendItem(it).then(function(res){ refreshOutboxBtn(); onDone(res, false); })
       .catch(function(e){
-        obBusy=false; refreshOutboxBtn();
+        refreshOutboxBtn();
         if(isNetErr(e)){ onDone(null, true); return; }
         // خطأ تحقق من الخادم: نحذفها من الانتظار ونعرض الخطأ لتصحيحه
         return obDel(it.client_ref).then(function(){ refreshOutboxBtn(); throw e; });
@@ -1775,7 +1801,7 @@ function bindHandover(v, reload){
     msg.innerHTML = '<div class="msg warn">جارٍ رفع النموذج…</div>';
     var up = HO_SHOT.path ? Promise.resolve(HO_SHOT.path) : filesFn({action:'upload', count:1}).then(function(j){
       var u = j.uploads[0];
-      return fetch(u.url, {method:'PUT', headers:{'Content-Type':'image/jpeg','x-upsert':'false'}, body:HO_SHOT.blob})
+      return fetchT(u.url, {method:'PUT', headers:{'Content-Type':'image/jpeg','x-upsert':'false'}, body:HO_SHOT.blob}, 120000)
         .then(function(r){ if(!r.ok) throw new Error('تعذّر رفع الصورة (' + r.status + ')'); HO_SHOT.path = u.path; return u.path; });
     });
     up.then(function(path){
@@ -1972,10 +1998,10 @@ function bindPay(r){
     var m = r.pay_method || $('pMethod').value;
     if(!m){ $('pMsg').innerHTML = '<div class="msg err">اختر طريقة الدفع</div>'; return; }
     if(!window.confirm('تأكيد قبض '+money(r.amount)+' ر.س '+PAY[m]+'؟')) return;
-    this.disabled = true;
+    var lbl = this.textContent; this.disabled = true; this.textContent = 'جارٍ إصدار الفاتورة…';
     payRelease(r.id, m, $('pNote').value)
       .then(function(x){ toast('✓ صدرت الفاتورة '+x.invoice_label); go('#print/'+r.vehicle_id+'/'+r.id+'/inv'); })
-      .catch(function(e){ $('pPay').disabled = false; $('pMsg').innerHTML = '<div class="msg err">'+esc(e.message)+'</div>'; });
+      .catch(function(e){ $('pPay').disabled = false; $('pPay').textContent = lbl; $('pMsg').innerHTML = '<div class="msg err">'+esc(e.message)+'</div>'; });
   };
   $('rCancel').onclick = function(){
     var why = window.prompt('سبب الإرجاع للاستقبال:'); if(!why) return;
@@ -1987,9 +2013,10 @@ function bindPay(r){
 function payRelease(id, method, note){
   if(!NQ_URL) return rpc('imp_release_pay', {p_release:id, p_method:method, p_note:note});
   // نص عادي بلا ترويسات إضافية حتى لا يحتاج المتصفح طلب CORS مسبقاً
-  return fetch(NQ_URL, {method:'POST', body: JSON.stringify({action:'impound_invoice', token:token, release:id, method:method, note:note})})
-    .catch(function(){ var x=new Error('تعذّر الوصول لنظام الفواتير. تحقق من الشبكة وأعد المحاولة'); x.net=true; throw x; })
-    .then(function(res){ return res.text(); })
+  // مهلة دقيقتين: إن علِق الطلب يظهر خطأ بدل زر معلّق. إعادة المحاولة آمنة (نفس الطلب يعيد نفس رقم الفاتورة)
+  return fetchT(NQ_URL, {method:'POST', body: JSON.stringify({action:'impound_invoice', token:token, release:id, method:method, note:note})}, 120000,
+      function(res){ return res.text(); })
+    .catch(function(e){ if(!isNetErr(e)) throw e; var x=new Error('نظام الفواتير لم يرد في الوقت المحدد. أعد المحاولة، ولن تصدر فاتورة مكررة'); x.net=true; throw x; })
     .then(function(t){
       var j=null; try{ j=JSON.parse(t); }catch(e){}
       if(!j) throw new Error('نظام الفواتير لم يُحدَّث لاستقبال فواتير الإيواء بعد. راجع المدير');
@@ -2150,9 +2177,9 @@ function editInvoice(r, d){
   }
   if(!NQ_URL || !r.nq_invoice_no) return direct();
   var oldScript = '✓ عُدّلت في نظام الإيواء، لكن ورقة فواتير NQ لم تتحدّث (سكربت الفواتير قديم). راجع المدير';
-  return fetch(NQ_URL, {method:'POST', body: JSON.stringify(Object.assign({action:'impound_invoice_edit', token:token, release:r.id}, d))})
-    .catch(function(){ var x=new Error('تعذّر الوصول لنظام الفواتير. تحقق من الشبكة وأعد المحاولة'); x.net=true; throw x; })
-    .then(function(res){ return res.text(); })
+  return fetchT(NQ_URL, {method:'POST', body: JSON.stringify(Object.assign({action:'impound_invoice_edit', token:token, release:r.id}, d))}, 120000,
+      function(res){ return res.text(); })
+    .catch(function(e){ if(!isNetErr(e)) throw e; var x=new Error('نظام الفواتير لم يرد في الوقت المحدد. تحقق من الفاتورة ثم أعد المحاولة'); x.net=true; throw x; })
     .then(function(t){
       var j=null; try{ j=JSON.parse(t); }catch(e){}
       if(!j || (!j.ok && /عملية غير معروفة/.test(j.error||''))) return direct(oldScript);
