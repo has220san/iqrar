@@ -2641,10 +2641,10 @@ function viewAcct(V, args){
       + (isAcc ? '<a class="muted" href="#accounts">← كل السائقين</a>' : '<div class="muted">حسابك لدى المؤسسة</div>') + '</div>'
       + '<div style="text-align:center"><div class="muted">الرصيد الآن</div><div class="display mono" style="font-size:30px;font-weight:900;color:'+(st.balance<0?'var(--danger)':'var(--ok)')+'">'+money(Math.abs(st.balance))+'</div><div class="muted">'+(balWord(st.balance) ? (st.balance>0?'لك (مستحق لك)':'عليك') : 'لا رصيد')+'</div></div></div>'
       + (isAcc ? '<div class="row" style="margin-top:10px;align-items:center;gap:8px"><span class="muted">نسبة تحمّل السائق من فواتير الصيانة</span>'
-          + (ME.role === 'manager'
+          + (can('accountant')
               ? '<input id="daBear" class="mono" style="width:70px;border:1px solid var(--line);border-radius:8px;padding:6px" inputmode="decimal" value="'+(+st.driver.bear_pct||0)+'">%<button class="btn ghost" id="daBearSave">حفظ النسبة</button>'
               : '<b class="mono">'+(+st.driver.bear_pct||0)+'%</b>')
-          + '<span class="muted" style="font-size:12px">يحددها مراجع الصيانة، وتُطبَّق تلقائياً على كل فاتورة له عند اعتمادها.</span></div>' : '')
+          + '<span class="muted" style="font-size:12px">يحددها مراجع الصيانة ويعدّلها أمين الصندوق، وتُطبَّق تلقائياً على كل فاتورة له عند اعتمادها.</span></div>' : '')
       + (+st.pending_amount ? '<div class="msg warn" style="margin-top:10px">بانتظار مراجعة المحاسب: <b class="mono">'+money(Math.abs(st.pending_amount))+'</b> — لا تدخل الرصيد حتى تُعتمد</div>' : '')
       + actions + '</div>'
       + '<div class="card"><div class="row" style="margin-bottom:8px"><h2 class="grow" style="margin:0">كشف '+esc(monthName(st.month))+'</h2>'
