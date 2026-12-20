@@ -21,7 +21,8 @@
  */
 
 const IMP_ITEM = 'أجور إيواء';
-const IMP_PAY  = { cash: 'نقدي Cash', card: 'مدى mada', transfer: 'تحويل Transfer' };
+const IMP_PAY  = { cash: 'نقدي Cash', card: 'مدى mada', transfer: 'تحويل Transfer',
+                   tabby: 'تابي Tabby', tamara: 'تمارا Tamara', credit: 'آجل Credit' };
 
 function doPost(e) {
   let out;

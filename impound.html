@@ -1579,7 +1579,8 @@ function myIntakesCard(){
 }
 
 /* ================= أمر الخروج: الاستقبال ← الصندوق ← الحارس ================= */
-var PAY = {cash:'نقداً',card:'شبكة (مدى)',transfer:'تحويل بنكي'};
+var PAY = {cash:'نقداً',card:'شبكة (مدى)',transfer:'تحويل بنكي',tabby:'تابي Tabby',tamara:'تمارا Tamara',credit:'آجل'};
+function payOpts(sel){ return Object.keys(PAY).map(function(k){ return '<option value="'+k+'"'+(k===sel?' selected':'')+'>'+PAY[k]+'</option>'; }).join(''); }
 var REL_STATE = {awaiting_payment:'بانتظار السداد في الصندوق',paid:'تم السداد',exit_issued:'صدر أمر الخروج',cancelled:'ملغى'};
 var ORG = {name:'مؤسسة الصميل', cr:'7054855890'};
 var REFRESH_MS = 15000;
@@ -1801,8 +1802,9 @@ function bindHandover(v, reload){
   });
 }
 function requestForm(v){
-  return '<p class="muted" style="margin-bottom:10px">بعد الاتفاق مع العميل اكتب المبلغ وأرسله للصندوق، ثم وجّه العميل للصندوق للسداد. أيام الإيواء حتى اليوم: <b class="mono">'+days(v.entry_at)+'</b></p>'
-    + '<div class="row"><div class="field grow"><label>المبلغ المتفق عليه (ر.س)</label><input id="rAmt" class="mono" inputmode="decimal" style="font-size:20px"></div></div>'
+  return '<p class="muted" style="margin-bottom:10px">بعد الاتفاق مع العميل اكتب المبلغ واختر طريقة الدفع وأرسلهما للصندوق، ثم وجّه العميل للصندوق للسداد. أيام الإيواء حتى اليوم: <b class="mono">'+days(v.entry_at)+'</b></p>'
+    + '<div class="row"><div class="field grow"><label>المبلغ المتفق عليه (ر.س)</label><input id="rAmt" class="mono" inputmode="decimal" style="font-size:20px"></div>'
+    + '<div class="field grow"><label>طريقة الدفع</label><select id="rMethod" style="font-size:18px"><option value="">— اختر —</option>'+payOpts('')+'</select></div></div>'
     + '<div class="row"><div class="field grow"><label>اسم العميل</label><input id="rName"></div><div class="field grow"><label>جوال العميل</label><input id="rPhone" class="mono" inputmode="tel" placeholder="05xxxxxxxx"></div></div>'
     + '<div class="field"><label>ملاحظة للصندوق (اختياري)</label><input id="rNote"></div>'
     + '<div id="rMsg"></div><button class="btn big" id="rSend">إرسال المبلغ إلى الصندوق</button>';
@@ -1817,6 +1819,7 @@ function releaseBlock(r, current){
        : kv('الاستقبال', r.requested_name + ' — ' + fmtDT(r.requested_at)))
     + kv('العميل', [r.customer_name, r.customer_phone].filter(Boolean).join(' — '))
     + kv('ملاحظة', r.note)
+    + (!r.invoice_no && r.pay_method ? kv('طريقة الدفع', PAY[r.pay_method]) : '')
     + (r.invoice_no ? kv('الفاتورة', r.invoice_label, true) + kv('القبض', (r.paid_name||'') + ' — ' + (PAY[r.pay_method]||'') + ' — ' + fmtDT(r.paid_at)) + kv('ملاحظة الصندوق', r.pay_note)
         + (r.edited_at ? kv('عُدّلت الفاتورة', (r.edited_name||'') + ' — ' + fmtDT(r.edited_at) + (r.edit_count > 1 ? ' ('+r.edit_count+' مرات)' : '')) : '') : '')
     + (r.pre_exit_by ? kv('أمر الخروج السابق', r.pre_exit_ref, true) + kv('تاريخ الخروج', fmtDate(r.exit_used_at)) : '')
@@ -1866,9 +1869,11 @@ function bindRelease(v, cur, reload){
   if($('rSend')) $('rSend').onclick = function(){
     var amt = parseFloat(String($('rAmt').value).replace(/[٠-٩]/g, function(d){ return '٠١٢٣٤٥٦٧٨٩'.indexOf(d); }).replace(',', '.'));
     if(!(amt > 0)){ $('rMsg').innerHTML = '<div class="msg err">اكتب المبلغ المتفق عليه</div>'; return; }
-    if(!window.confirm('إرسال '+money(amt)+' ر.س إلى الصندوق؟')) return;
+    var meth = $('rMethod').value;
+    if(!meth){ $('rMsg').innerHTML = '<div class="msg err">اختر طريقة الدفع</div>'; return; }
+    if(!window.confirm('إرسال '+money(amt)+' ر.س — '+PAY[meth]+' إلى الصندوق؟')) return;
     this.disabled = true;
-    rpc('imp_release_request', {p_vehicle:v.id, p_amount:amt, p_customer_name:$('rName').value, p_customer_phone:$('rPhone').value, p_note:$('rNote').value})
+    rpc('imp_release_request', {p_vehicle:v.id, p_amount:amt, p_customer_name:$('rName').value, p_customer_phone:$('rPhone').value, p_note:$('rNote').value, p_method:meth})
       .then(function(){ toast('✓ أُرسل المبلغ إلى الصندوق'); return reload(); })
       .catch(function(e){ $('rSend').disabled = false; $('rMsg').innerHTML = '<div class="msg err">'+esc(e.message)+'</div>'; });
   };
@@ -1923,7 +1928,7 @@ function relList(rows, empty, href){
       + ' — '+esc(r.customer_name||'')+' — الاستقبال: '+esc(r.requested_name)+' '+fmtDT(r.requested_at)
       + (r.invoice_label ? ' — <span class="mono">'+esc(r.invoice_label)+'</span>' : '')
       + (r.state === 'exit_issued' && !r.exit_used_at ? '<br>أمر الخروج: '+esc(r.exit_name||'')+' '+fmtDT(r.exit_issued_at)+' — '+esc(prepText(r)) : '') + '</div></div>'
-      + '<span class="amt mono">'+money(r.amount)+'</span></li>';
+      + '<span class="amt mono">'+money(r.amount)+(r.pay_method && r.state==='awaiting_payment' ? '<div class="muted" style="font-size:13px">'+esc(PAY[r.pay_method]||'')+'</div>' : '')+'</span></li>';
   }).join('') + '</ul>';
 }
 
@@ -1935,7 +1940,7 @@ function viewCashier(V, p){
       var r = sel && q.waiting.filter(function(x){ return x.id===sel; })[0];
       if(sel && !r){ go('#cashier'); return; }
       if(r){ V.innerHTML = payForm(r); bindPay(r); return; }
-      V.innerHTML = '<div class="card"><h2>بانتظار السداد ('+q.waiting.length+')</h2><p class="muted" style="margin-bottom:8px">المبلغ يحدده الاستقبال بالاتفاق مع العميل. اضغط على الطلب للقبض وإصدار الفاتورة.</p>'
+      V.innerHTML = '<div class="card"><h2>بانتظار السداد ('+q.waiting.length+')</h2><p class="muted" style="margin-bottom:8px">المبلغ وطريقة الدفع يحددهما الاستقبال بالاتفاق مع العميل. اضغط على الطلب للقبض وإصدار الفاتورة.</p>'
         + relList(q.waiting, 'لا يوجد عملاء بانتظار السداد', function(x){ return '#cashier/'+x.id; }) + '</div>'
         + '<div class="card"><div class="row"><h2 class="grow">سُدّد اليوم ('+q.done.length+')</h2><div>المجموع: <b class="mono">'+money(q.total_today)+'</b> ر.س</div></div>'
         + relList(q.done, 'لا يوجد', function(x){ return '#print/'+x.vehicle_id+'/'+x.id+'/inv'; }) + '</div>'
@@ -1955,15 +1960,16 @@ function payForm(r){
     + kv('رقم الإيواء', v.impound_no, true) + kv('الموقع', v.site_name) + kv('أيام الإيواء', v.days)
     + kv('العميل', [r.customer_name, r.customer_phone].filter(Boolean).join(' — '))
     + kv('من الاستقبال', r.requested_name + ' — ' + fmtDT(r.requested_at)) + kv('ملاحظة الاستقبال', r.note) + '</dl>'
-    + '<div class="field" style="margin-top:12px"><label>طريقة الدفع</label><select id="pMethod"><option value="">— اختر —</option>'
-    + Object.keys(PAY).map(function(k){ return '<option value="'+k+'">'+PAY[k]+'</option>'; }).join('') + '</select></div>'
+    + (r.pay_method
+        ? '<div class="center" style="margin-top:12px;padding:8px;border:1px solid var(--line);border-radius:10px"><div class="muted">طريقة الدفع (حددها الاستقبال)</div><div style="font-size:20px;font-weight:700">'+esc(PAY[r.pay_method]||r.pay_method)+'</div></div>'
+        : '<div class="field" style="margin-top:12px"><label>طريقة الدفع</label><select id="pMethod"><option value="">— اختر —</option>'+payOpts('')+'</select></div>')
     + '<div class="field"><label>ملاحظة (اختياري)</label><input id="pNote" placeholder="مثلاً رقم إيصال الشبكة"></div>'
     + '<div id="pMsg"></div><button class="btn ok big" id="pPay">✓ تم القبض — إصدار الفاتورة</button>'
-    + '<div style="margin-top:10px"><button class="btn ghost" id="rCancel" data-id="'+r.id+'">العميل يعترض على المبلغ — إرجاع للاستقبال</button> <a class="btn ghost" href="#v/'+v.id+'">ملف المركبة</a></div></div>';
+    + '<div style="margin-top:10px"><button class="btn ghost" id="rCancel" data-id="'+r.id+'">العميل يعترض على المبلغ أو طريقة الدفع — إرجاع للاستقبال</button> <a class="btn ghost" href="#v/'+v.id+'">ملف المركبة</a></div></div>';
 }
 function bindPay(r){
   $('pPay').onclick = function(){
-    var m = $('pMethod').value;
+    var m = r.pay_method || $('pMethod').value;
     if(!m){ $('pMsg').innerHTML = '<div class="msg err">اختر طريقة الدفع</div>'; return; }
     if(!window.confirm('تأكيد قبض '+money(r.amount)+' ر.س '+PAY[m]+'؟')) return;
     this.disabled = true;
