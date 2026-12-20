@@ -1070,7 +1070,7 @@ function deleteVehicle(v, btn){
 }
 function kv(k, val, mono){ return (val === null || val === undefined || val === '') ? '' : '<dt>'+esc(k)+'</dt><dd'+(mono?' class="mono"':'')+'>'+esc(val)+'</dd>'; }
 function auditLabel(a){ return {intake:'تسجيل دخول',intake_driver:'تسجيل دخول من السائق',intake_edit:'تعديل التسجيل',guard_check:'مطابقة الحارس وتصوير مكانها في الحوش',review:'مراجعة وحفظ',edit:'تعديل',belongings:'صور مقتنيات',transfer_send:'إرسال للنقل',transfer_receive:'استلام بعد النقل',
-  release_request:'إرسال المبلغ للصندوق',release_cancel:'إلغاء طلب أمر الخروج',payment:'سداد في الصندوق',exit_order:'أمر خروج',gate_exit:'خروج من البوابة',exit_prep:'تجهيز الحارس للمركبة',exit_waiver:'موافقة العميل على إقرار الاستلام',exit_void:'إلغاء أمر الخروج',exit_direct_invoice:'أمر خروج مباشر من فاتورة',exit_no_invoice:'أمر خروج بدون فاتورة',release_void:'إلغاء الطلب والفاتورة',
+  release_request:'إرسال المبلغ للصندوق',release_cancel:'إلغاء طلب أمر الخروج',payment:'سداد في الصندوق',exit_order:'أمر خروج',gate_exit:'خروج من البوابة',exit_prep:'تجهيز الحارس للمركبة',exit_waiver:'موافقة العميل على إقرار الاستلام',exit_void:'إلغاء أمر الخروج',exit_direct_invoice:'أمر خروج مباشر من فاتورة',exit_no_invoice:'أمر خروج بدون فاتورة',exit_pre_system:'تسجيل خروج قبل النظام (أمر خروج سابق)',release_void:'إلغاء الطلب والفاتورة',
   handover_upload:'رفع نموذج تسليم المركبة',location_edit:'تعديل موقع المركبة',vehicle_delete:'حذف ملف المركبة',handover_override:'اعتماد المدير لنموذج التسليم',
   voucher_payment:'أمر صرف',voucher_receipt:'سند قبض',voucher_pay:'تنفيذ الصرف',voucher_cancel:'إلغاء سند',voucher_notes:'تعديل الملاحظات',voucher_staff_sign:'توقيع الموظف',voucher_party_sign:'توقيع الطرف الآخر'}[a] || a; }
 var AUDIT_F = {impound_no:'رقم الإيواء',plate:'اللوحة',vin:'رقم الهيكل',make_model:'النوع',model_year:'الموديل',color:'اللون',vehicle_class:'التصنيف',
@@ -1613,19 +1613,22 @@ function releaseCard(v){
         if(okForm) h += requestForm(v);
       }
       var direct = !cur && can('accountant') && [1,2].indexOf(v.status) >= 0;
+      var pre = can('accountant') && [1,2,4,5].indexOf(v.status) >= 0 && !(cur && cur.exit_used_at);
       if(direct) h += directExitForm(v);
       else if(!cur && !(can('reception') && [1,2].indexOf(v.status) >= 0)) h += '<div class="muted">'+(v.status===3?'المركبة في النقل، يُطلب أمر الخروج بعد استلامها.':'لا يوجد طلب أمر خروج.')+'</div>';
+      if(pre) h += preExitForm(v, cur);
       if(old.length) h += '<details style="margin-top:10px"><summary>طلبات سابقة ('+old.length+')</summary>'+old.map(function(r){ return releaseBlock(r, false); }).join('')+'</details>';
       box.innerHTML = h;
       bindRelease(v, cur, load);
       if(direct) bindDirectExit(v, load);
+      if(pre) bindPreExit(v, load);
       bindHandover(v, load);
     });
   }
   load().catch(function(e){ box.innerHTML = '<h3>أمر الخروج</h3><div class="msg err">'+esc(e.message)+'</div>'; });
   autoRefresh(function(){
     var el = box.querySelector('[data-state]');
-    if(document.body.contains(box) && el && el.getAttribute('data-state') === 'awaiting_payment') load().catch(function(){});
+    if(document.body.contains(box) && el && el.getAttribute('data-state') === 'awaiting_payment' && !box.querySelector('details[open] #pxDate')) load().catch(function(){});
   });
 }
 /* ---- أمر خروج مباشر (المحاسب والمدير): من فاتورة نظام الفواتير، أو بدون فاتورة بسبب ---- */
@@ -1686,6 +1689,30 @@ function bindDirectExit(v, reload){
     if(!why){ toast('اكتب سبب أمر الخروج بدون فاتورة', 4000); return; }
     if(!window.confirm('إصدار أمر خروج '+vehName(v)+' بدون فاتورة؟\nالسبب: '+why)) return;
     issue('no_invoice', {reason:why, customer_name:$('dxName').value, customer_phone:$('dxPhone').value}, this);
+  };
+}
+/* ---- مركبة خرجت قبل النظام بأمر خروج سابق (المحاسب والمدير): تُسجَّل «خرجت» بدون الصندوق وإقرار العميل ---- */
+function preExitForm(v, cur){
+  return '<details class="relbox" style="margin-top:8px"><summary><b>خرجت قبل النظام (أمر خروج سابق)</b></summary>'
+    + '<p class="muted" style="margin:8px 0">للمركبة التي صدر لها أمر خروج قبل النظام وخرجت فعلاً من الحجز. تُسجَّل «خرجت» مباشرة بدون الصندوق وبدون إقرار العميل، ولا تظهر للحراس.'
+    + (cur && cur.state === 'awaiting_payment' ? ' <b>طلب أمر الخروج المفتوح سيُلغى.</b>' : cur ? ' يُسجَّل الخروج على الطلب الحالي.' : '') + '</p>'
+    + '<div class="row"><div class="field grow"><label>تاريخ الخروج (إلزامي)</label><input type="date" id="pxDate" max="'+todayISO()+'"></div>'
+    + '<div class="field grow"><label>رقم أمر الخروج السابق</label><input id="pxRef" class="mono"></div></div>'
+    + '<div class="field"><label>ملاحظة</label><input id="pxNote" placeholder="مثلاً: أمر خروج ورقي، سلّمها فلان"></div>'
+    + (cur ? '' : '<div class="row"><div class="field grow"><label>اسم المستلم (اختياري)</label><input id="pxName"></div><div class="field grow"><label>جواله</label><input id="pxPhone" class="mono" inputmode="tel" placeholder="05xxxxxxxx"></div></div>')
+    + '<button class="btn danger" id="pxGo">تسجيل خروج المركبة</button></details>';
+}
+function bindPreExit(v, reload){
+  $('pxGo').onclick = function(){
+    var d = $('pxDate').value, ref = $('pxRef').value.trim(), note = $('pxNote').value.trim(), btn = this;
+    if(!d){ toast('اختر تاريخ خروج المركبة', 4000); return; }
+    if(!ref && !note){ toast('اكتب رقم أمر الخروج السابق أو ملاحظة', 4000); return; }
+    if(!window.confirm('تسجيل خروج '+vehName(v)+' بتاريخ '+d+' (خرجت قبل النظام)'+(ref?'\nأمر الخروج السابق: '+ref:'')+'\nبدون الصندوق وبدون إقرار العميل. متأكد؟')) return;
+    btn.disabled = true;
+    rpc('imp_exit_pre_system', {p_vehicle:v.id, p_data:{exit_date:d, ref:ref, note:note,
+        customer_name:$('pxName') ? $('pxName').value : '', customer_phone:$('pxPhone') ? $('pxPhone').value : ''}})
+      .then(function(){ toast('✓ سُجّلت المركبة «خرجت»'); location.reload(); })
+      .catch(function(e){ btn.disabled = false; toast(e.message, 5000); });
   };
 }
 /* ---- نموذج «تسليم مركبة» من الجهة: يُرفع ويُطابق قبل التسعير ---- */
@@ -1782,15 +1809,17 @@ function requestForm(v){
 }
 function releaseBlock(r, current){
   var h = '<div class="relbox" '+(current?'data-state="'+r.state+'"':'')+'>'
-    + '<div class="row"><div class="grow"><span class="amt mono">'+money(r.amount)+'</span> <span class="muted">ر.س</span></div>'+relTag(r.state)+'</div>'
+    + '<div class="row"><div class="grow"><span class="amt mono">'+money(r.amount)+'</span> <span class="muted">ر.س</span></div>'+(r.pre_exit_by ? '<span class="tag s7">خرجت قبل النظام</span>' : relTag(r.state))+'</div>'
     + '<dl class="kv" style="margin-top:6px">'
     + (r.release_kind === 'nq_direct' ? kv('أمر خروج مباشر', 'من فاتورة نظام الفواتير — ' + (r.requested_name||'') + ' — ' + fmtDT(r.requested_at))
        : r.release_kind === 'no_invoice' ? kv('أمر خروج بدون فاتورة', (r.requested_name||'') + ' — ' + fmtDT(r.requested_at)) + kv('السبب', r.direct_reason)
+       : r.release_kind === 'pre_system' ? kv('خرجت قبل النظام', (r.requested_name||'') + ' — سُجّل ' + fmtDT(r.requested_at))
        : kv('الاستقبال', r.requested_name + ' — ' + fmtDT(r.requested_at)))
     + kv('العميل', [r.customer_name, r.customer_phone].filter(Boolean).join(' — '))
     + kv('ملاحظة', r.note)
     + (r.invoice_no ? kv('الفاتورة', r.invoice_label, true) + kv('القبض', (r.paid_name||'') + ' — ' + (PAY[r.pay_method]||'') + ' — ' + fmtDT(r.paid_at)) + kv('ملاحظة الصندوق', r.pay_note)
         + (r.edited_at ? kv('عُدّلت الفاتورة', (r.edited_name||'') + ' — ' + fmtDT(r.edited_at) + (r.edit_count > 1 ? ' ('+r.edit_count+' مرات)' : '')) : '') : '')
+    + (r.pre_exit_by ? kv('أمر الخروج السابق', r.pre_exit_ref, true) + kv('تاريخ الخروج', fmtDate(r.exit_used_at)) : '')
     + (r.exit_code ? kv('رمز الخروج', r.exit_code, true) + kv('صالح حتى', fmtDT(r.exit_expires_at)) : '')
     + (r.exit_void_at ? kv('أُلغي أمر خروج سابق', (r.exit_void_by||'') + ' — ' + fmtDT(r.exit_void_at)) + kv('سبب إلغاء أمر الخروج', r.exit_void_reason) : '')
     + (r.state==='cancelled' ? kv('أُلغي', (r.cancelled_by||'') + ' — ' + fmtDT(r.cancelled_at)) + kv('السبب', r.cancel_reason) : '')
@@ -1804,14 +1833,16 @@ function releaseBlock(r, current){
       h += '<div class="msg ok" style="margin-top:8px">✓ سدّد العميل المبلغ في الصندوق — فاتورة <b class="mono">'+esc(r.invoice_label)+'</b></div>';
       if(can('reception','accountant')) h += '<button class="btn ok big" id="rExit" data-id="'+r.id+'">إصدار أمر الخروج</button>';
       h += ' <a class="btn ghost" href="#print/'+r.vehicle_id+'/'+r.id+'/inv">الفاتورة</a>';
+    } else if(r.state === 'exit_issued' && r.pre_exit_by){
+      h += '<div class="msg ok" style="margin-top:8px">✓ خرجت قبل النظام بأمر خروج سابق — سجّله '+esc(r.exit_name||r.pre_exit_by)+' '+esc(fmtDT(r.pre_exit_at))+'</div>';
     } else if(r.state === 'exit_issued'){
       h += '<div class="msg '+(r.prep_state==='ready'?'ok':r.prep_state==='problem'?'err':'warn')+'" style="margin-top:8px">'+esc(prepText(r))+'</div>';
       h += '<div class="row" style="margin-top:8px"><a class="btn" href="#print/'+r.vehicle_id+'/'+r.id+'/exit">أمر الخروج</a>'+(r.invoice_no ? '<a class="btn ghost" href="#print/'+r.vehicle_id+'/'+r.id+'/inv">الفاتورة</a>' : '')+'</div>';
     }
     if((r.state === 'paid' || r.state === 'exit_issued') && can('accountant')){
       h += '<div class="row" style="margin-top:8px">'
-        + (r.state === 'exit_issued' ? '<button class="btn ghost" data-xc="exit" data-id="'+r.id+'">إلغاء أمر الخروج'+(r.exit_used_at?' (وإرجاع المركبة)':'')+'</button>' : '')
-        + '<button class="btn danger" data-xc="all" data-id="'+r.id+'">إلغاء الطلب والفاتورة</button></div>';
+        + (r.state === 'exit_issued' && r.release_kind !== 'pre_system' ? '<button class="btn ghost" data-xc="exit" data-id="'+r.id+'">إلغاء أمر الخروج'+(r.exit_used_at?' (وإرجاع المركبة)':'')+'</button>' : '')
+        + '<button class="btn danger" data-xc="all" data-id="'+r.id+'">'+(r.release_kind === 'pre_system' ? 'التراجع عن تسجيل الخروج' : 'إلغاء الطلب والفاتورة')+'</button></div>';
     }
   }
   h += waiverBox(r, current);
