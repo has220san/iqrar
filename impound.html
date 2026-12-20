@@ -1943,7 +1943,7 @@ function viewCashier(V, p){
       V.innerHTML = '<div class="card"><h2>بانتظار السداد ('+q.waiting.length+')</h2><p class="muted" style="margin-bottom:8px">المبلغ وطريقة الدفع يحددهما الاستقبال بالاتفاق مع العميل. اضغط على الطلب للقبض وإصدار الفاتورة.</p>'
         + relList(q.waiting, 'لا يوجد عملاء بانتظار السداد', function(x){ return '#cashier/'+x.id; }) + '</div>'
         + '<div class="card"><div class="row"><h2 class="grow">سُدّد اليوم ('+q.done.length+')</h2><div>المجموع: <b class="mono">'+money(q.total_today)+'</b> ر.س</div></div>'
-        + relList(q.done, 'لا يوجد', function(x){ return '#print/'+x.vehicle_id+'/'+x.id+'/inv'; }) + '</div>'
+        + relList(q.done, 'لا يوجد', function(x){ return x.invoice_no ? '#print/'+x.vehicle_id+'/'+x.id+'/inv' : '#v/'+x.vehicle_id; }) + '</div>'
         + '<p class="muted center" style="padding:4px">تتحدث القائمة تلقائياً</p>';
       var tb = $('tab_cashier'); if(tb && q.waiting.length) tb.innerHTML = 'الصندوق<span class="badge mono">'+q.waiting.length+'</span>';
     });
@@ -2024,6 +2024,12 @@ function viewPrint(V, p){
   V.innerHTML = '<div class="center muted">جارٍ التحميل…</div>';
   rpc('imp_release_get', {p_vehicle:vid}).then(function(list){
     var r = list.filter(function(x){ return x.id === rid; })[0];
+    if(r && kind!=='exit' && !r.invoice_no && r.nq_invoice_no){
+      // أمر خروج مباشر من فاتورة نظام الفواتير: الفاتورة نفسها في نظام الفواتير لا هنا
+      V.innerHTML = '<div class="card"><div class="msg warn">فاتورة هذا الطلب صدرت في نظام الفواتير برقم <b class="mono">'+esc(r.nq_invoice_no)+'</b>، وتُطبع من هناك.</div>'
+        + '<div class="row" style="margin-top:8px"><a class="btn ghost" href="#v/'+vid+'">ملف المركبة</a>'+(r.exit_code ? '<a class="btn" href="#print/'+vid+'/'+rid+'/exit">أمر الخروج</a>' : '')+'</div></div>';
+      return;
+    }
     if(!r || (kind==='exit' ? !r.exit_code : !r.invoice_no)) throw new Error('المستند غير متوفر');
     var v = r.vehicle, isExit = kind === 'exit';
     var doc = '<div class="doc"><div class="row"><div class="grow"><h2 style="margin:0">'+esc(ORG.name)+'</h2><div class="muted">سجل تجاري <span class="mono">'+ORG.cr+'</span></div></div>'
