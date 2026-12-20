@@ -2551,7 +2551,8 @@ function maintRefresh(){
 }
 function viewMaint(V){
   V.innerHTML = '<div class="center muted">جارٍ التحميل…</div>';
-  rpc('imp_da_maint_queue').then(function(q){
+  Promise.all([rpc('imp_da_maint_queue'), rpc('imp_maint_drivers').catch(function(){ return []; })]).then(function(x){
+    var q = x[0], drv = x[1];
     ME.maint = true; ME.maintN = q.pending.length; tabs();
     var card = function(e){
       return '<li style="cursor:default;flex-wrap:wrap;align-items:flex-start"><div class="grow"><div class="t">'+esc(e.driver_name)+' · <span class="mono">'+money(e.credit)+'</span> ريال</div>'
@@ -2574,7 +2575,11 @@ function viewMaint(V){
             return '<tr><td class="mono">'+esc(e.entry_date)+'</td><td>'+esc(e.driver_name)+'</td><td>'+esc(daDesc(e))+'</td><td class="mono">'+money(e.gross != null ? e.gross : e.credit)+'</td>'
               + '<td>'+(rej ? '<span class="tag s7">مرفوضة</span>' : '<span class="tag s2">معتمدة</span>')+' '+esc(e.pre_name||'')+(e.pre_note?'<div class="s muted">'+esc(e.pre_note)+'</div>':'')+'</td>'
               + '<td>'+(rej ? '—' : e.status === 'pending' ? '<span class="tag s1">بانتظاره</span>' : e.status === 'approved' ? '<span class="tag s2">اعتُمدت</span>'+(+e.bear_pct ? ' <span class="muted">تحمّل '+(+e.bear_pct)+'%</span>' : '') : '<span class="tag s7">رُفضت</span>')+'</td></tr>'; }).join('')
-        + '</table></details></div>' : '');
+        + '</table></details></div>' : '')
+      + (drv.length ? '<div class="card"><h2 style="margin:0 0 4px">نسبة تحمّل السائقين</h2><p class="muted" style="margin:0 0 10px">النسبة التي يتحمّلها السائق من كل فاتورة. تُحدَّد مرة واحدة وتُطبَّق تلقائياً عند اعتماد أمين الصندوق للفاتورة.</p>'
+        + '<table class="t"><tr><th>السائق</th><th>النسبة</th><th></th></tr>' + drv.map(function(d){
+            return '<tr><td>'+esc(d.name)+'</td><td><input id="bp'+d.id+'" class="mono" style="width:70px;border:1px solid var(--line);border-radius:8px;padding:6px" inputmode="decimal" value="'+(+d.bear_pct||0)+'"> %</td>'
+              + '<td><button class="btn ghost" onclick="maintSetPct('+d.id+')">حفظ</button></td></tr>'; }).join('') + '</table></div>' : '');
     var paths = [].concat.apply([], q.pending.map(function(e){ return e.photos || []; }));
     if(paths.length) loadPhotoUrls(paths).then(function(){
       document.querySelectorAll('#view img[data-path]').forEach(function(im){ var u = urlCache[im.getAttribute('data-path')]; if(u) im.src = u; });
@@ -2584,6 +2589,11 @@ function viewMaint(V){
 function maintPhoto(el){
   var u = urlCache[el.getAttribute('data-path')]; if(!u) return;
   $('ovImg').src = u; $('ovCap').textContent = 'صورة الفاتورة'; $('ov').classList.add('on');
+}
+function maintSetPct(id){
+  var p = parseFloat($('bp'+id).value || '0');
+  if(isNaN(p) || p < 0 || p > 100){ toast('نسبة التحمّل بين 0 و 100'); return; }
+  rpc('imp_da_set_bear_pct', {p_driver:id, p_pct:p}).then(function(){ toast('✓ حُفظت النسبة: ' + p + '%'); }).catch(function(e){ toast(e.message, 4000); });
 }
 function maintAct(id, action){
   var note = '';
@@ -2630,9 +2640,11 @@ function viewAcct(V, args){
     V.innerHTML = '<div class="card"><div class="row"><div class="grow"><h2 style="margin:0">'+esc(st.driver.name)+'</h2>'
       + (isAcc ? '<a class="muted" href="#accounts">← كل السائقين</a>' : '<div class="muted">حسابك لدى المؤسسة</div>') + '</div>'
       + '<div style="text-align:center"><div class="muted">الرصيد الآن</div><div class="display mono" style="font-size:30px;font-weight:900;color:'+(st.balance<0?'var(--danger)':'var(--ok)')+'">'+money(Math.abs(st.balance))+'</div><div class="muted">'+(balWord(st.balance) ? (st.balance>0?'لك (مستحق لك)':'عليك') : 'لا رصيد')+'</div></div></div>'
-      + (isAcc ? '<div class="row" style="margin-top:10px;align-items:center;gap:8px"><span class="muted">نسبة تحمّل السائق الثابتة من فواتير الصيانة</span>'
-          + '<input id="daBear" class="mono" style="width:70px;border:1px solid var(--line);border-radius:8px;padding:6px" inputmode="decimal" value="'+(+st.driver.bear_pct||0)+'">%'
-          + '<button class="btn ghost" id="daBearSave">حفظ النسبة</button><span class="muted" style="font-size:12px">تُحدَّد مرة واحدة وتُطبَّق تلقائياً على كل فاتورة صيانة له عند اعتمادها.</span></div>' : '')
+      + (isAcc ? '<div class="row" style="margin-top:10px;align-items:center;gap:8px"><span class="muted">نسبة تحمّل السائق من فواتير الصيانة</span>'
+          + (ME.role === 'manager'
+              ? '<input id="daBear" class="mono" style="width:70px;border:1px solid var(--line);border-radius:8px;padding:6px" inputmode="decimal" value="'+(+st.driver.bear_pct||0)+'">%<button class="btn ghost" id="daBearSave">حفظ النسبة</button>'
+              : '<b class="mono">'+(+st.driver.bear_pct||0)+'%</b>')
+          + '<span class="muted" style="font-size:12px">يحددها مراجع الصيانة، وتُطبَّق تلقائياً على كل فاتورة له عند اعتمادها.</span></div>' : '')
       + (+st.pending_amount ? '<div class="msg warn" style="margin-top:10px">بانتظار مراجعة المحاسب: <b class="mono">'+money(Math.abs(st.pending_amount))+'</b> — لا تدخل الرصيد حتى تُعتمد</div>' : '')
       + actions + '</div>'
       + '<div class="card"><div class="row" style="margin-bottom:8px"><h2 class="grow" style="margin:0">كشف '+esc(monthName(st.month))+'</h2>'
