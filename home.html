@@ -308,8 +308,15 @@ function showErr(msg){
   el.className = 'err on';
 }
 
+// اسم المستخدم: الأرقام العربية والفارسية تتحول إلى إنجليزية، وتُحذف المسافات
+function normUser(v){
+  return String(v||'').replace(/[\u0660-\u0669]/g, function(c){ return c.charCodeAt(0) - 0x0660; })
+                      .replace(/[\u06F0-\u06F9]/g, function(c){ return c.charCodeAt(0) - 0x06F0; })
+                      .replace(/\s+/g,'').toLowerCase();
+}
+
 function doLogin(){
-  var u = document.getElementById('user').value.trim().toLowerCase();
+  var u = normUser(document.getElementById('user').value);
   var p = document.getElementById('pass').value;
   if(!u){ showErr('أدخل اسم المستخدم'); return; }
 
@@ -365,7 +372,7 @@ function cancelSetup(){
 }
 
 function doSetPassword(){
-  var u  = document.getElementById('user').value.trim().toLowerCase();
+  var u  = normUser(document.getElementById('user').value);
   var p1 = document.getElementById('newPass').value;
   var p2 = document.getElementById('newPass2').value;
   if(p1.length < 6){ showErr('كلمة المرور 6 أحرف على الأقل'); return; }
