@@ -2540,8 +2540,15 @@ function viewMaint(V){
     ME.maint = true; ME.maintN = q.pending.length; tabs();
     var card = function(e){
       return '<li style="cursor:default;flex-wrap:wrap;align-items:flex-start"><div class="grow"><div class="t">'+esc(e.driver_name)+' · <span class="mono">'+money(e.credit)+'</span> ريال</div>'
-        + '<div class="s">'+esc(e.entry_date)+' · '+esc(daDesc(e))+(e.notes?' · '+esc(e.notes):'')+'</div>'
-        + (e.photos && e.photos.length ? '<div style="margin-top:6px"><a class="btn ghost" href="#" onclick="daPhotos(this);return false" data-p="'+esc(JSON.stringify(e.photos))+'">📎 صورة الفاتورة'+(e.photos.length>1?' ('+e.photos.length+')':'')+'</a></div>' : '')
+        + '<dl class="kv" style="margin-top:6px">' + kv('البيان', e.description||'—') + kv('المحل / المورد', e.vendor||'—')
+        + kv('رقم الفاتورة', e.invoice_no||'—') + kv('الرقم الضريبي', e.vat_no||'—')
+        + kv('تاريخ الفاتورة', e.invoice_at ? fmtDT(e.invoice_at) : e.entry_date) + kv('المبلغ الإجمالي', money(e.credit) + ' ريال')
+        + (e.vat_amount != null ? kv('الضريبة', money(e.vat_amount) + ' ريال') : '')
+        + (e.plate ? kv('المركبة', e.plate) : '') + kv('طريقة الإدخال', e.entry_mode === 'scan' ? 'قراءة باركود الفاتورة' : 'يدوي')
+        + (e.notes ? kv('ملاحظات السائق', e.notes) : '') + kv('أُرسلت', fmtDT(e.created_at)) + '</dl>'
+        + (e.photos && e.photos.length ? '<div class="photos" style="margin-top:8px">' + e.photos.map(function(p, i){
+            return '<div class="ph" style="cursor:zoom-in" data-path="'+esc(p)+'" onclick="maintPhoto(this)"><img alt="صورة الفاتورة" data-path="'+esc(p)+'"><span>صورة الفاتورة'+(e.photos.length>1?' '+(i+1):'')+'</span></div>'; }).join('') + '</div>'
+          : '<div class="msg warn" style="margin-top:8px">لا توجد صورة للفاتورة</div>')
         + '</div><div class="row" style="gap:6px"><button class="btn ok" onclick="maintAct('+e.id+',\'approve\')">✓ اعتماد أولي</button><button class="btn ghost" onclick="maintAct('+e.id+',\'reject\')">رفض</button></div></li>';
     };
     V.innerHTML = '<div class="card"><h2 style="margin:0 0 4px">فواتير صيانة السائقين</h2><p class="muted" style="margin:0 0 12px">راجع الفاتورة وصورتها، ثم اعتمدها اعتماداً أولياً فتذهب إلى أمين الصندوق، أو ارفضها بسبب يظهر للسائق.</p>'
@@ -2553,7 +2560,15 @@ function viewMaint(V){
               + '<td>'+(rej ? '<span class="tag s7">مرفوضة</span>' : '<span class="tag s2">معتمدة</span>')+' '+esc(e.pre_name||'')+(e.pre_note?'<div class="s muted">'+esc(e.pre_note)+'</div>':'')+'</td>'
               + '<td>'+(rej ? '—' : e.status === 'pending' ? '<span class="tag s1">بانتظاره</span>' : e.status === 'approved' ? '<span class="tag s2">اعتُمدت</span>'+(+e.bear_pct ? ' <span class="muted">تحمّل '+(+e.bear_pct)+'%</span>' : '') : '<span class="tag s7">رُفضت</span>')+'</td></tr>'; }).join('')
         + '</table></details></div>' : '');
+    var paths = [].concat.apply([], q.pending.map(function(e){ return e.photos || []; }));
+    if(paths.length) loadPhotoUrls(paths).then(function(){
+      document.querySelectorAll('#view img[data-path]').forEach(function(im){ var u = urlCache[im.getAttribute('data-path')]; if(u) im.src = u; });
+    }).catch(function(e){ document.querySelectorAll('#view .ph[data-path] span').forEach(function(x){ x.textContent = 'تعذّر عرض الصورة: ' + e.message; }); });
   }).catch(function(e){ fail(V,e); });
+}
+function maintPhoto(el){
+  var u = urlCache[el.getAttribute('data-path')]; if(!u) return;
+  $('ovImg').src = u; $('ovCap').textContent = 'صورة الفاتورة'; $('ov').classList.add('on');
 }
 function maintAct(id, action){
   var note = '';
