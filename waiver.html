@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<meta name="robots" content="noindex"/>
+<title>إقرار استلام مركبة — مؤسسة الصميل</title>
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;900&display=swap" rel="stylesheet"/>
+<style>
+  * { box-sizing:border-box; margin:0; padding:0; }
+  body { font-family:'Cairo',sans-serif; background:#f4f6f9; color:#1e2a3a; }
+  .wrap { max-width:640px; margin:0 auto; padding:0 0 40px; }
+  .hdr { background:#1a3a5c; color:white; padding:20px 24px; text-align:center; }
+  .hdr h1 { font-size:1.15rem; font-weight:900; margin-bottom:4px; }
+  .hdr p { font-size:0.8rem; color:#a8c0d8; }
+  .card { background:white; margin:16px; border-radius:12px; overflow:hidden; box-shadow:0 2px 12px rgba(26,58,92,0.08); }
+  .card-title { background:#1a3a5c; color:white; padding:10px 18px; font-size:0.9rem; font-weight:700; }
+  .card-body { padding:14px 18px; }
+  .row { display:flex; padding:6px 0; border-bottom:1px solid #eef1f5; font-size:0.92rem; gap:8px; }
+  .row:last-child { border-bottom:none; }
+  .row .lbl { color:#6b7a8d; width:120px; flex-shrink:0; }
+  .row .val { font-weight:700; }
+  .amount { text-align:center; font-size:1.6rem; font-weight:900; color:#1a3a5c; padding:8px 0 2px; }
+  .words { text-align:center; color:#6b7a8d; font-size:0.85rem; }
+  .sig-section { margin:16px; background:white; border-radius:12px; padding:18px; box-shadow:0 2px 12px rgba(26,58,92,0.08); }
+  .sig-section h3 { font-size:1rem; color:#1a3a5c; margin-bottom:6px; }
+  .sig-section p { font-size:0.84rem; color:#6b7a8d; margin-bottom:12px; line-height:1.8; }
+  .sig-pad { border:2px dashed #c0cad6; border-radius:10px; background:#fafbfc; height:160px; position:relative; overflow:hidden; cursor:crosshair; touch-action:none; }
+  .sig-pad canvas { position:absolute; inset:0; width:100%; height:100%; }
+  .sig-hint { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; color:#9aa7b5; font-size:0.9rem; pointer-events:none; }
+  .clear-btn { margin-top:8px; font-size:0.8rem; color:#6b7a8d; cursor:pointer; text-decoration:underline; display:inline-block; }
+  .btn { width:calc(100% - 32px); margin:0 16px 16px; padding:16px; background:#1e7e4a; color:white; border:none; border-radius:10px; font-family:'Cairo',sans-serif; font-size:1.05rem; font-weight:700; cursor:pointer; }
+  .btn:disabled { background:#9aa7b5; cursor:not-allowed; }
+  .stamp { background:#e8f5e9; border:2px solid #1e7e4a; border-radius:12px; padding:22px; margin:16px; text-align:center; }
+  .stamp .icon { font-size:2.5rem; }
+  .stamp h2 { color:#1e7e4a; margin:8px 0; }
+  .stamp p { color:#444; font-size:0.88rem; line-height:1.9; }
+  .msg { text-align:center; padding:50px 20px; color:#6b7a8d; }
+  .msg h2 { color:#1a3a5c; margin:10px 0; }
+  .err { background:#fdecea; color:#a1261b; border-radius:8px; padding:10px 14px; margin:0 16px 12px; font-size:0.88rem; }
+  .form p.line { font-size:0.95rem; line-height:2.1; margin-bottom:6px; }
+  .form .v { font-weight:700; border-bottom:1px dotted #1e2a3a; padding:0 6px; white-space:nowrap; unicode-bidi:isolate; }
+  .fld { margin:10px 0; }
+  .fld label { display:block; font-size:0.85rem; color:#6b7a8d; margin-bottom:4px; }
+  .fld input { width:100%; padding:11px 12px; border:1.5px solid #c0cad6; border-radius:9px; font-family:'Cairo',sans-serif; font-size:1rem; }
+  .fld input:focus { outline:none; border-color:#1a3a5c; }
+  .two { display:flex; gap:10px; } .two .fld { flex:1; min-width:0; }
+  .agree { display:flex; gap:10px; align-items:flex-start; margin:0 16px 14px; background:#fff8e8; border:1.5px solid #c8922a; border-radius:10px; padding:12px 14px; font-size:0.9rem; line-height:1.8; color:#5a3a00; cursor:pointer; }
+  .agree input { width:22px; height:22px; flex-shrink:0; margin-top:4px; }
+  .mono { direction:ltr; unicode-bidi:embed; font-family:ui-monospace,Menlo,Consolas,monospace; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="hdr">
+    <h1>مؤسسة الصميل — مركز إيواء المركبات</h1>
+    <p>نموذج استلام مركبة — إقرار إلكتروني</p>
+  </div>
+  <div id="content"><div class="msg">⏳ جارٍ تحميل الإقرار...</div></div>
+</div>
+<script>
+var API_URL = 'https://bneybvopomufbrsxvgde.supabase.co';
+var API_KEY = 'sb_publishable_pZG6Rhxqo48NiquYHwcVxA_MZccyJud';
+var T = new URLSearchParams(location.search).get('t') || '';
+var W = null, drawn = false;
+
+function rpc(fn, args){
+  return fetch(API_URL + '/rest/v1/rpc/' + fn, {method:'POST',
+      headers:{'apikey':API_KEY,'Authorization':'Bearer '+API_KEY,'Content-Type':'application/json'}, body:JSON.stringify(args)})
+    .catch(function(){ throw new Error('لا يوجد اتصال بالشبكة'); })
+    .then(function(r){ return r.text().then(function(t){ var j = null; try { j = t ? JSON.parse(t) : null; } catch(e){}
+      if(!r.ok) throw new Error((j && j.message) || 'تعذّر الاتصال بالخادم'); return j; }); });
+}
+function esc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+function $(id){ return document.getElementById(id); }
+function show(h){ $('content').innerHTML = h; }
+function when(t){ return t ? new Date(t).toLocaleString('ar-SA-u-ca-gregory-nu-latn') : ''; }
+function day(d){ if(!d) return ''; var p = String(d).slice(0,10).split('-'); return p.length === 3 ? p[2]+'/'+p[1]+'/'+p[0] : d; }
+function stop(icon, title, text){ show('<div class="msg"><div style="font-size:3rem">'+icon+'</div><h2>'+esc(title)+'</h2>'+(text ? '<p>'+esc(text)+'</p>' : '')+'</div>'); }
+function car(w){ return [w.make_model, w.plate, w.color].filter(Boolean).join(' — '); }
+
+function load(){
+  if(!T){ stop('⚠️', 'رابط غير صالح'); return; }
+  rpc('imp_waiver_public', {p_t:T}).then(function(w){
+    W = w;
+    if(w.status === 'signed') return signed(w.signed_at, true);
+    if(w.status === 'cancelled') return stop('⛔', 'أمر الخروج لهذه المركبة ملغى', 'راجع الاستقبال.');
+    if(w.status === 'used') return stop('✅', 'خرجت المركبة', car(w));
+    if(w.status === 'expired') return stop('⌛', 'انتهت صلاحية أمر الخروج', 'راجع الاستقبال لتجديده.');
+    render();
+  }).catch(function(e){ stop('⚠️', e.message); });
+}
+
+function render(){
+  var w = W;
+  show('<div class="card"><div class="card-title">🚗 المركبة</div><div class="card-body">'
+    + '<div class="row"><span class="lbl">النوع</span><span class="val">'+esc(w.make_model||'—')+'</span></div>'
+    + '<div class="row"><span class="lbl">رقم اللوحة</span><span class="val">'+esc(w.plate||'—')+'</span></div>'
+    + '<div class="row"><span class="lbl">اللون</span><span class="val">'+esc(w.color||'—')+'</span></div>'
+    + (w.impound_no ? '<div class="row"><span class="lbl">رقم أمر السحب</span><span class="val">'+esc(w.impound_no)+'</span></div>' : '')
+    + (w.site_name ? '<div class="row"><span class="lbl">الموقع</span><span class="val">'+esc(w.site_name)+'</span></div>' : '')
+    + '</div></div>'
+    + '<div class="card"><div class="card-title">📝 نموذج استلام — بتاريخ <bdi dir="ltr">'+esc(day(w.today))+'</bdi>م</div><div class="card-body form">'
+    + '<div class="fld"><label>أقر أنا / الاسم</label><input id="fName" autocomplete="name" value="'+esc(w.customer_name||'')+'"></div>'
+    + '<div class="two"><div class="fld"><label>الجنسية</label><input id="fNat" placeholder="مثال: سعودي"></div>'
+    + '<div class="fld"><label>رقم الهوية / الإقامة</label><input id="fId" class="mono" inputmode="numeric" maxlength="20"></div></div>'
+    + '<div class="fld"><label>الجوال</label><input id="fPh" class="mono" inputmode="tel" placeholder="05xxxxxxxx" value="'+esc(w.customer_phone||'')+'"></div>'
+    + '<p class="line" style="margin-top:12px">بأنني استلمت المركبة التابعة لي من الحجز دون أدنى مسؤولية على الحجز'
+    + (w.impound_no ? '، والمحجوزة برقم أمر السحب <span class="v">'+esc(w.impound_no)+'</span>' : '') + '</p>'
+    + '<p class="line">وهي من نوع: <span class="v">'+esc(w.make_model||'—')+'</span> رقم اللوحة: <span class="v">'+esc(w.plate||'—')+'</span> اللون: <span class="v">'+esc(w.color||'—')+'</span></p>'
+    + '</div></div>'
+    + '<label class="agree"><input type="checkbox" id="fOk"><span>تأكدت من حالة المركبة في الحجز، وأستلمها بحالتها دون أدنى مسؤولية على الحجز، وأقر بصحة ما ورد أعلاه.</span></label>'
+    + '<div class="sig-section"><h3>✍️ توقيع المقر بما فيه</h3>'
+    + '<p>وقّع بإصبعك في المربع (بدل البصمة).</p>'
+    + '<div class="sig-pad" id="pad"><span class="sig-hint" id="hint">وقّع هنا بإصبعك ☝</span><canvas id="can"></canvas></div>'
+    + '<span class="clear-btn" id="clr">مسح التوقيع</span></div>'
+    + '<div id="err"></div><button class="btn" id="go">✅ أوافق على الإقرار</button>');
+  initPad();
+  $('go').onclick = submit;
+}
+
+function initPad(){
+  var pad = $('pad'), c = $('can'), ctx, on = false, lx = 0, ly = 0;
+  c.width = pad.offsetWidth; c.height = pad.offsetHeight; ctx = c.getContext('2d');
+  ctx.strokeStyle = '#1a3a5c'; ctx.lineWidth = 2.5; ctx.lineCap = 'round';
+  function pos(e){ var r = c.getBoundingClientRect(), t = e.touches ? e.touches[0] : e; return {x:t.clientX - r.left, y:t.clientY - r.top}; }
+  function st(e){ e.preventDefault(); on = true; var p = pos(e); lx = p.x; ly = p.y; $('hint').style.display = 'none'; }
+  function mv(e){ e.preventDefault(); if(!on) return; var p = pos(e); ctx.beginPath(); ctx.moveTo(lx,ly); ctx.lineTo(p.x,p.y); ctx.stroke(); lx = p.x; ly = p.y; drawn = true; }
+  function en(e){ e.preventDefault(); on = false; }
+  ['mousedown','touchstart'].forEach(function(n){ c.addEventListener(n, st, {passive:false}); });
+  ['mousemove','touchmove'].forEach(function(n){ c.addEventListener(n, mv, {passive:false}); });
+  ['mouseup','mouseleave','touchend'].forEach(function(n){ c.addEventListener(n, en, {passive:false}); });
+  $('clr').onclick = function(){ ctx.clearRect(0,0,c.width,c.height); drawn = false; $('hint').style.display = 'flex'; };
+}
+
+function err(m){ $('err').innerHTML = '<div class="err">'+esc(m)+'</div>'; }
+function submit(){
+  var d = {name:$('fName').value.trim(), nationality:$('fNat').value.trim(), id_no:$('fId').value.trim(), phone:$('fPh').value.trim(), agree:$('fOk').checked};
+  if(d.name.length < 3) return err('اكتب اسمك');
+  if(!d.nationality) return err('اكتب الجنسية');
+  if(d.id_no.replace(/\s/g,'').length < 5) return err('اكتب رقم الهوية أو الإقامة');
+  if(!d.phone) return err('اكتب رقم الجوال');
+  if(!d.agree) return err('ضع علامة على «تأكدت من حالة المركبة» للموافقة');
+  if(!drawn) return err('الرجاء التوقيع أولاً في المربع');
+  d.sig = $('can').toDataURL('image/png');
+  var b = $('go'); b.disabled = true; b.textContent = '⏳ جارٍ التسجيل...'; $('err').innerHTML = '';
+  rpc('imp_waiver_sign', {p_t:T, p_data:d}).then(function(r){ W.name = d.name; W.id_no = d.id_no; signed(r.at, false); })
+    .catch(function(e){ b.disabled = false; b.textContent = '✅ أوافق على الإقرار'; err(e.message); });
+}
+
+function signed(at, before){
+  show('<div class="stamp"><div class="icon">✅</div><h2>'+(before ? 'تمت الموافقة على هذا الإقرار مسبقاً' : 'تمت الموافقة على الإقرار')+'</h2>'
+    + '<p>'+(before ? '' : 'شكراً لك. وصل إقرارك للحارس، وسيسلّمك المركبة بعد مطابقة هويتك.<br>')
+    + 'المركبة: <strong>'+esc(car(W))+'</strong><br>'
+    + (W.name ? 'المقر: <strong>'+esc(W.name)+'</strong><br>' : '')
+    + 'وقت الموافقة: '+esc(when(at))+'</p></div>');
+}
+
+load();
+</script>
+</body>
+</html>
