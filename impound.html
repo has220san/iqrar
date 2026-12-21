@@ -264,6 +264,7 @@ table.qt td:nth-child(2){text-align:right}
 <div class="top">
   <b>نظام الإيواء</b>
   <span class="pill" id="roleName"></span>
+  <button id="switchRole" style="display:none;background:#fff;color:var(--ink,#111);border:0;border-radius:99px;padding:3px 12px;font-size:12px;font-weight:700;cursor:pointer" onclick="switchRole()"></button>
   <span class="sp"></span>
   <button class="outbox" id="outboxBtn" onclick="go('#outbox')"></button>
   <span class="who" id="whoName"></span>
@@ -3745,12 +3746,19 @@ function showLogin(msg){
   ME = null; $('tabs').innerHTML = '';
   $('view').innerHTML = '<div class="card center"><h2>'+esc(msg || 'سجّل الدخول أولاً')+'</h2><p class="muted">نظام الإيواء يستخدم نفس حساب البوابة.</p><p style="margin-top:14px"><a class="btn" href="home.html">الذهاب لتسجيل الدخول</a></p></div>';
 }
+/* حساب له دوران (مثل سائق + موظف ذهبان): التبديل بينهما ثم إعادة فتح النظام بالدور الجديد */
+function switchRole(){
+  var btn = $('switchRole'); btn.disabled = true;
+  rpc('imp_switch_role').then(function(){ location.hash = ''; location.reload(); })
+    .catch(function(e){ btn.disabled = false; alert(e.message); });
+}
 (function start(){
   try { token = localStorage.getItem(SESSION_KEY); } catch(e){}
   if(!token){ showLogin(); return; }
   rpc('imp_session').then(function(s){
     ME = s; ME.all_sites.forEach(function(x){ SITES[x.code] = x.name; });
     $('whoName').textContent = s.name; $('roleName').textContent = ROLE_NAMES[s.role] || s.role;
+    if(s.alt_role){ $('switchRole').style.display = 'inline-block'; $('switchRole').textContent = '⇄ التبديل إلى: ' + (ROLE_NAMES[s.alt_role] || s.alt_role); }
     if(s.role === 'driver' && !/^#(acct|daNew|outbox|dq|new|my|iedit)/.test(location.hash)) location.replace('#acct');
     route(); processOutbox();
     if(s.role !== 'driver') maintRefresh();
