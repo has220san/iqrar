@@ -2067,7 +2067,7 @@ function viewPrint(V, p){
       + kv('رقم الهيكل', v.vin, true) + kv('رقم الإيواء', v.impound_no, true) + kv('الموقع', v.site_name)
       + kv('تاريخ الدخول', fmtDate(v.entry_at)) + kv('العميل', r.customer_name) + kv('الجوال', r.customer_phone, true) + '</dl><hr>'
       + (isExit ? '<dl class="kv">' + (r.release_kind === 'no_invoice' ? kv('السداد', 'بدون فاتورة — ' + (r.direct_reason||''))
-               : kv('الفاتورة', r.invoice_label, true) + kv('السداد', 'مسددة' + (r.amount > 0 ? ' — ' + money(r.amount) + ' ر.س' : '') + ' — ' + fmtDT(r.nq_invoice_at || r.paid_at))) + kv('أصدره', (r.exit_name||'') + ' — ' + fmtDT(r.exit_issued_at)) + '</dl>'
+               : kv('الفاتورة', r.invoice_label, true) + kv('السداد', 'مسددة — ' + fmtDT(r.nq_invoice_at || r.paid_at))) + kv('أصدره', (r.exit_name||'') + ' — ' + fmtDT(r.exit_issued_at)) + '</dl>'
                : '<table class="t"><tr><th>البند</th><th>المبلغ (ر.س)</th></tr>'
                  + invItems(r).map(function(x){ return '<tr><td>'+esc(x.desc)+'</td><td class="mono">'+money(x.amount)+'</td></tr>'; }).join('')
                  + '<tr><th>الإجمالي</th><th class="mono">'+money(r.amount)+'</th></tr></table>'
