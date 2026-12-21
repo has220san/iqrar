@@ -1064,7 +1064,7 @@ function renderVehicle(V, v){
   else h += (waitGuard && can('data_entry','accountant') ? '<div class="msg warn" style="margin-bottom:10px">سجّلها السائق وهي بانتظار مطابقة الحارس. تظهر لك للمراجعة بعد أن يطابقها الحارس.</div>' : '') + '<h3>البيانات</h3><dl class="kv">'
     + kv('رقم الإيواء', v.impound_no, true) + kv('اللوحة', v.plate) + kv('رقم الهيكل', v.vin, true)
     + kv('النوع', v.make_model) + kv('الموديل', v.model_year, true) + kv('اللون', v.color) + kv('التصنيف', v.vehicle_class)
-    + kv('الضابط الموقّع', v.officer_name) + kv('من أين أتت', v.source_place)
+    + kv('الضابط الموقّع', v.officer_name) + kv('من أين أتت', v.source_place) + kv('رقم القضية', v.case_no, true)
     + kv('عدد اللوحات', v.plates_count==null?'':String(v.plates_count), true) + kv('سبب الحجز', v.impound_reason) + kv('الفرع', v.branch)
     + kv('القسم', v.department) + kv('المركز', v.center) + kv('مفتاح', ynTxt(v.has_key)) + kv('مسجل', ynTxt(v.has_recorder))
     + kv('السائق', v.driver && v.driver.name) + kv('السائق الثاني', v.driver2 && v.driver2.name)
@@ -1171,7 +1171,7 @@ function auditLabel(a){ return {intake:'تسجيل دخول',intake_driver:'تس
   handover_upload:'رفع نموذج تسليم المركبة',location_edit:'تعديل موقع المركبة',vehicle_delete:'حذف ملف المركبة',handover_override:'اعتماد المدير لنموذج التسليم',
   voucher_payment:'أمر صرف',voucher_receipt:'سند قبض',voucher_pay:'تنفيذ الصرف',voucher_cancel:'إلغاء سند',voucher_notes:'تعديل الملاحظات',voucher_staff_sign:'توقيع الموظف',voucher_party_sign:'توقيع الطرف الآخر'}[a] || a; }
 var AUDIT_F = {impound_no:'رقم الإيواء',plate:'اللوحة',vin:'رقم الهيكل',make_model:'النوع',model_year:'الموديل',color:'اللون',vehicle_class:'التصنيف',
-  officer_name:'الضابط',source_place:'من أين أتت',notes:'ملاحظات',plates_count:'عدد اللوحات',impound_reason:'سبب الحجز',branch:'الفرع',
+  officer_name:'الضابط',source_place:'من أين أتت',case_no:'رقم القضية',notes:'ملاحظات',plates_count:'عدد اللوحات',impound_reason:'سبب الحجز',branch:'الفرع',
   department:'القسم',center:'المركز',has_key:'مفتاح',has_recorder:'مسجل'};
 function auditVal(k, x){ if(x===null||x==='') return '—'; if(k==='has_key'||k==='has_recorder') return ynTxt(x)||'—'; return x; }
 function auditText(a){
@@ -1287,6 +1287,7 @@ function editForm(v){
     + '<div class="row"><div class="grow">'+comboFld('eColor','اللون', v.color, 'color')+'</div><div class="grow">'+comboFld('eClass','التصنيف', v.vehicle_class, 'vehicle_class')+'</div></div>'
     + fld('eOfficer','اسم الضابط الموقّع', v.officer_name)
     + fld('eSrc','من أين أتت', v.source_place)
+    + fld('eCase','رقم القضية (اختياري — يطابقه الاستقبال مع نموذج التسليم)', v.case_no, 'mono', 'numeric', v.legacy_notes && v.legacy_notes['رقم القضية'] ? 'في الإكسل: ' + v.legacy_notes['رقم القضية'] : '')
     + '<div class="row"><div class="grow">'+comboFld('eBranch','الفرع', v.branch, 'branch')+'</div><div class="grow">'+comboFld('eCenter','المركز', v.center, 'center')+'</div></div>'
     + comboFld('eDept','القسم', v.department, 'department')
     + '<div class="row"><div class="grow">'+optFld('eReason','سبب الحجز', v.impound_reason, 'impound_reason')+'</div><div class="grow">'+ynSel('ePlates','عدد اللوحات', v.plates_count==null?'':String(v.plates_count), [['','—'],['0','0'],['1','1'],['2','2']].concat(v.plates_count>2?[[String(v.plates_count),String(v.plates_count)]]:[]))+'</div></div>'
@@ -1384,7 +1385,7 @@ function vinCheck(){
   return $('eVinNs').checked;
 }
 /* مسودة مدخل البيانات: ما كتبه قبل الحفظ يبقى على الجهاز إذا خرج من الصفحة */
-var EDIT_FIELDS = ['eIno','ePlate','eVin','eMake','eYear','eColor','eClass','eOfficer','eSrc','ePlates','eKey','eRec','eReason','eBranch','eCenter','eDept','eNotes','eDrv2'];
+var EDIT_FIELDS = ['eIno','ePlate','eVin','eMake','eYear','eColor','eClass','eOfficer','eSrc','eCase','ePlates','eKey','eRec','eReason','eBranch','eCenter','eDept','eNotes','eDrv2'];
 /* القيمة الأصلية للحقل: للقوائم المنسدلة الخيار المحدد أصلاً */
 function fldDefault(el){
   if(el.tagName !== 'SELECT') return el.defaultValue;
@@ -1434,7 +1435,7 @@ function bindEdit(v){
     rpc('imp_vehicle_save', {p_id:v.id, p_data:{
       impound_no:$('eIno').value, plate:$('ePlate').value, vin:$('eVin').value, vin_nonstandard:$('eVinNs').checked,
       make_model:$('eMake').value, model_year:$('eYear').value, color:$('eColor').value, vehicle_class:$('eClass').value,
-      officer_name:$('eOfficer').value, source_place:$('eSrc').value, notes:$('eNotes').value,
+      officer_name:$('eOfficer').value, source_place:$('eSrc').value, case_no:$('eCase').value, notes:$('eNotes').value,
       plates_count:$('ePlates').value, has_key:$('eKey').value, has_recorder:$('eRec').value,
       impound_reason:$('eReason').value, branch:$('eBranch').value, center:$('eCenter').value, department:$('eDept').value,
       driver_id:$('eDrv').value, driver2_name: $('eDrv2').value.trim()}})
@@ -1838,12 +1839,14 @@ var HO_RESULT = {match:'اللوحة مطابقة', reversed:'اللوحة مط�
 var HO_SHOT = null;   // صورة النموذج قبل الرفع
 function hoPlate(f){ return (f.plate_letters ? f.plate_letters.split('').join(' ') + ' ' : '') + (f.plate_digits || ''); }
 function handoverBlock(f){
-  var cls = f.result==='match'||f.result==='reversed' ? 'ok' : (f.override_at ? 'warn' : 'err');
+  var plateOk = f.result==='match'||f.result==='reversed', caseBad = f.case_checked && f.case_result !== 'match';
+  var cls = plateOk && !caseBad ? 'ok' : (f.override_at ? 'warn' : 'err');
   var h = '<div class="relbox"><div class="msg '+cls+'" style="margin-bottom:6px">'
     + (cls==='ok' ? '✓ ' : '✗ ') + esc(HO_RESULT[f.result]||f.result)
+    + (f.case_checked ? ' — ' + (caseBad ? 'رقم القضية غير مطابق' : 'رقم القضية مطابق') : '')
     + (f.override_at ? ' — اعتمده المدير' : '') + '</div><dl class="kv">'
     + kv('لوحة النموذج', hoPlate(f), true) + kv('لوحة المركبة', f.vehicle_plate, true)
-    + kv('رقم القضية', f.case_no ? f.case_no + (f.case_result==='match' ? ' ✓ مطابق للسجل' : f.case_result==='mismatch' ? ' ✗ يختلف عن السجل' : '') : '')
+    + kv('رقم القضية', f.case_no ? f.case_no + (f.case_result==='match' ? ' ✓ مطابق ' + (f.case_checked ? 'لمدخل البيانات' : 'للسجل') : f.case_result==='mismatch' ? ' ✗ يختلف عن ' + (f.case_checked ? 'مدخل البيانات' : 'السجل') : '') : '')
     + kv('رفعه', f.uploaded_name + ' — ' + fmtDT(f.uploaded_at))
     + (f.override_at ? kv('اعتماد المدير', f.override_name + ' — ' + fmtDT(f.override_at)) + kv('السبب', f.override_reason) : '')
     + '</dl><div class="row" style="margin-top:6px">';
@@ -1859,12 +1862,12 @@ function handoverStep(v, free, okForm){
   var h = '<p class="muted" style="margin-bottom:8px"><b>١. نموذج تسليم المركبة:</b> صوّر نموذج «تسليم مركبة» الذي أحضره العميل من الجهة كاملاً وواضحاً، ثم اكتب حروف اللوحة وأرقامها <b>كما هي في النموذج</b>. يطابقها النظام مع هذه المركبة قبل التسعير.</p>';
   if(free.length) h += handoverBlock(okForm || free[0]);
   if(!okForm){
-    if(free.length) h += '<div class="msg err" style="margin-top:8px">لا يمكن التسعير بهذا النموذج. تأكد أن النموذج يخص هذه المركبة وأن اللوحة كُتبت كما هي فيه، ثم أعد الرفع، أو اطلب اعتماد المدير.</div>';
+    if(free.length) h += '<div class="msg err" style="margin-top:8px">لا يمكن التسعير بهذا النموذج. تأكد أن النموذج يخص هذه المركبة وأن اللوحة'+(v.case_required?' ورقم القضية كُتبا':' كُتبت')+' كما هي فيه، ثم أعد الرفع، أو اطلب اعتماد المدير.</div>';
     h += '<div class="relbox"><div id="hoShot"></div><div class="row"><button class="btn" id="hoUp">📷 تصوير النموذج</button>'
       + '<button class="btn ghost" id="hoFile">اختيار صورة من الجهاز</button></div>'
       + '<div class="row" style="margin-top:8px"><div class="field grow"><label>حروف اللوحة في النموذج</label><input id="hoL" placeholder="مثل: ر م ط" style="font-size:18px"></div>'
       + '<div class="field grow"><label>أرقام اللوحة في النموذج</label><input id="hoD" class="mono" inputmode="numeric" style="font-size:18px"></div></div>'
-      + '<div class="field"><label>رقم القضية في النموذج (اختياري)</label><input id="hoC" class="mono" inputmode="numeric"></div>'
+      + '<div class="field"><label>رقم القضية في النموذج '+(v.case_required ? '<b>(إلزامي — يطابقه النظام مع ما أدخله مدخل البيانات)</b>' : '(اختياري)')+'</label><input id="hoC" class="mono" inputmode="numeric"></div>'
       + '<div id="hoMsg"></div><button class="btn big" id="hoSend">رفع النموذج والتحقق من اللوحة</button></div>';
   } else {
     h += '<p class="muted" style="margin:12px 0 8px"><b>٢. التسعير:</b></p>';
@@ -1887,6 +1890,7 @@ function bindHandover(v, reload){
     var L = $('hoL').value.trim(), D = $('hoD').value.trim(), msg = $('hoMsg');
     if(!HO_SHOT){ msg.innerHTML = '<div class="msg err">صوّر نموذج التسليم أولاً</div>'; return; }
     if(!L || !D){ msg.innerHTML = '<div class="msg err">اكتب حروف اللوحة وأرقامها كما هي في النموذج</div>'; return; }
+    if(v.case_required && !$('hoC').value.trim()){ msg.innerHTML = '<div class="msg err">اكتب رقم القضية كما هو في النموذج</div>'; return; }
     var btn = this; btn.disabled = true;
     msg.innerHTML = '<div class="msg warn">جارٍ رفع النموذج…</div>';
     var up = HO_SHOT.path ? Promise.resolve(HO_SHOT.path) : filesFn({action:'upload', count:1}).then(function(j){
@@ -1911,7 +1915,7 @@ function bindHandover(v, reload){
   });
   Array.prototype.forEach.call(document.querySelectorAll('[data-ho-ovr]'), function(b){
     b.onclick = function(){
-      var why = window.prompt('سبب اعتماد النموذج رغم عدم مطابقة اللوحة:'); if(!why) return;
+      var why = window.prompt('سبب اعتماد النموذج رغم عدم المطابقة:'); if(!why) return;
       rpc('imp_handover_override', {p_form:+b.getAttribute('data-ho-ovr'), p_reason:why})
         .then(function(){ toast('تم الاعتماد'); return reload(); }).catch(function(e){ toast(e.message, 4000); });
     };
