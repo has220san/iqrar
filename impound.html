@@ -390,16 +390,79 @@ function photoGrid(photos){
 }
 function openPh(el){ var s=el.getAttribute('data-src'); if(!s) return; $('ovImg').src=s; $('ovCap').textContent=el.getAttribute('data-cap'); $('ov').classList.add('on'); }
 
-/* ================= الصور: ضغط إلى ~300KB ================= */
-function compressImage(file, maxBytes, startSide){
-  maxBytes = maxBytes || MAX_PHOTO_BYTES;
-  var load = (window.createImageBitmap
+/* ================= فتح أي صيغة صورة =================
+   المتصفح يفتح JPG وPNG وWEBP وGIF وBMP وAVIF وغيرها مباشرة.
+   ما لا يفتحه يُحوَّل هنا: TIFF (الماسح الضوئي)، HEIC/HEIF (الآيفون)، وPDF (الصفحة الأولى). */
+var PHOTO_ACCEPT = 'image/*,.jpg,.jpeg,.jfif,.pjpeg,.pjp,.png,.gif,.bmp,.dib,.webp,.avif,.svg,.ico,.tif,.tiff,.heic,.heif,.pdf,application/pdf';
+function loadScript(url){
+  loadScript._c = loadScript._c || {};
+  if(loadScript._c[url]) return loadScript._c[url];
+  return loadScript._c[url] = new Promise(function(ok, bad){
+    var s = document.createElement('script'); s.src = url; s.onload = ok;
+    s.onerror = function(){ delete loadScript._c[url]; s.remove(); bad(new Error('تعذّر تحميل قارئ الصيغة، تأكد من الاتصال')); };
+    document.head.appendChild(s);
+  });
+}
+function fileExt(file){ var m = /\.([a-z0-9]+)$/i.exec(file && file.name || ''); return m ? m[1].toLowerCase() : ''; }
+function nativeImage(file){
+  return (window.createImageBitmap
       ? createImageBitmap(file, {imageOrientation:'from-image'}).catch(function(){ return createImageBitmap(file); })
       : Promise.reject())
     .catch(function(){
-      return new Promise(function(ok, bad){ var i=new Image(); i.onload=function(){ok(i);}; i.onerror=bad; i.src=URL.createObjectURL(file); });
+      return new Promise(function(ok, bad){ var u = URL.createObjectURL(file), i = new Image();
+        i.onload = function(){ ok(i); }; i.onerror = function(){ URL.revokeObjectURL(u); bad(new Error('صيغة غير مدعومة')); }; i.src = u; });
     });
-  return load.then(function(img){
+}
+function tiffImage(file){
+  return loadScript('https://cdn.jsdelivr.net/npm/pako@1.0.11/dist/pako_inflate.min.js')
+    .then(function(){ return loadScript('https://cdn.jsdelivr.net/npm/utif@3.1.0/UTIF.js'); })
+    .then(function(){ return file.arrayBuffer(); })
+    .then(function(buf){
+      var U = window.UTIF, ifds = U.decode(buf);
+      var pg = ifds.filter(function(d){ return d.t256 && d.t257; })[0] || ifds[0];
+      U.decodeImage(buf, pg, ifds);
+      var rgba = U.toRGBA8(pg), c = document.createElement('canvas'); c.width = pg.width; c.height = pg.height;
+      c.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(rgba.buffer, rgba.byteOffset, rgba.length), pg.width, pg.height), 0, 0);
+      return c;
+    });
+}
+function heicImage(file){
+  return loadScript('https://cdn.jsdelivr.net/npm/heic2any@0.0.4/dist/heic2any.min.js')
+    .then(function(){ return window.heic2any({blob:file, toType:'image/jpeg', quality:0.92}); })
+    .then(function(b){ return nativeImage(Array.isArray(b) ? b[0] : b); });
+}
+function pdfImage(file){
+  var base = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/legacy/build/';
+  return loadScript(base + 'pdf.min.js')
+    .then(function(){ var P = window.pdfjsLib; P.GlobalWorkerOptions.workerSrc = base + 'pdf.worker.min.js'; return file.arrayBuffer().then(function(b){ return P.getDocument({data:b}).promise; }); })
+    .then(function(doc){ return doc.getPage(1); })
+    .then(function(page){
+      var v1 = page.getViewport({scale:1}), k = Math.min(3, 2400 / Math.max(v1.width, v1.height)), v = page.getViewport({scale:k});
+      var c = document.createElement('canvas'); c.width = Math.round(v.width); c.height = Math.round(v.height);
+      var g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+      return page.render({canvasContext:g, viewport:v}).promise.then(function(){ return c; });
+    });
+}
+/* يرجع صورة قابلة للرسم على canvas مهما كانت صيغة الملف */
+function loadAnyImage(file){
+  var ext = fileExt(file), type = (file.type || '').toLowerCase();
+  if(type === 'application/pdf' || ext === 'pdf') return pdfImage(file);
+  return nativeImage(file).catch(function(){
+    if(/tiff?$/.test(type) || ext === 'tif' || ext === 'tiff') return tiffImage(file);
+    if(/hei[cf]/.test(type) || ext === 'heic' || ext === 'heif') return heicImage(file);
+    /* صيغة غير معروفة الاسم: نجرّب المحوّلات بالترتيب */
+    return tiffImage(file).catch(function(){ return heicImage(file); });
+  }).catch(function(e){
+    var m = 'تعذّر فتح الصورة' + (file && file.name ? ' «' + file.name + '»' : '') + '. جرّب حفظها بصيغة JPG ثم أعد رفعها.';
+    if(typeof toast === 'function') toast(m);
+    throw e;
+  });
+}
+
+/* ================= الصور: ضغط إلى ~300KB ================= */
+function compressImage(file, maxBytes, startSide){
+  maxBytes = maxBytes || MAX_PHOTO_BYTES;
+  return loadAnyImage(file).then(function(img){
     var maxSide = startSide || 1600, q = 0.82;
     function pass(){
       var w = img.width, h = img.height, k = Math.min(1, maxSide / Math.max(w, h));
@@ -421,10 +484,13 @@ function compressImage(file, maxBytes, startSide){
 function pickPhoto(multiple, src){
   return new Promise(function(resolve){
     var inp = document.createElement('input');
-    inp.type = 'file'; inp.accept = 'image/*'; inp.className = 'hide';
+    inp.type = 'file'; inp.className = 'hide';
     if(src === 'device'){ if(multiple) inp.multiple = true; }
     else if(src === 'camera') inp.setAttribute('capture','environment');
     else if(multiple) inp.multiple = true; else inp.setAttribute('capture','environment');
+    /* كاميرا الجوال تحتاج image/* فقط، أما الرفع من الجهاز أو الكمبيوتر فيقبل كل صيغ الصور وملفات PDF */
+    var touch = window.matchMedia && matchMedia('(pointer:coarse)').matches;
+    inp.accept = (inp.hasAttribute('capture') && touch) ? 'image/*' : PHOTO_ACCEPT;
     inp.onchange = function(){ var f = Array.prototype.slice.call(inp.files||[]); inp.remove(); resolve(f); };
     document.body.appendChild(inp); inp.click();
   });
@@ -2807,8 +2873,7 @@ function loadZxing(){
   });
 }
 function fileToCanvas(file, maxSide){
-  return (window.createImageBitmap ? createImageBitmap(file, {imageOrientation:'from-image'}).catch(function(){ return createImageBitmap(file); }) : Promise.reject())
-    .catch(function(){ return new Promise(function(ok, bad){ var i = new Image(); i.onload = function(){ ok(i); }; i.onerror = bad; i.src = URL.createObjectURL(file); }); })
+  return loadAnyImage(file)
     .then(function(img){
       var k = Math.min(1, maxSide / Math.max(img.width, img.height)), c = document.createElement('canvas');
       c.width = Math.round(img.width*k); c.height = Math.round(img.height*k); c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); return c;
