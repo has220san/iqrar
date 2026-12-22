@@ -1286,8 +1286,8 @@ function editForm(v){
     + '<div class="row"><div class="grow">'+comboFld('eMake','النوع', v.make_model, 'make_model')+'</div><div class="grow">'+fld('eYear','الموديل', v.model_year||'', 'mono', 'numeric')+'</div></div>'
     + '<div class="row"><div class="grow">'+comboFld('eColor','اللون', v.color, 'color')+'</div><div class="grow">'+comboFld('eClass','التصنيف', v.vehicle_class, 'vehicle_class')+'</div></div>'
     + fld('eOfficer','اسم الضابط الموقّع', v.officer_name)
+    + fld('eCase','رقم القضية (اختياري — إن لم يُكتب يطلبه الاستقبال عند أمر الخروج)', v.case_no, 'mono', 'numeric', v.legacy_notes && v.legacy_notes['رقم القضية'] ? 'في الإكسل: ' + v.legacy_notes['رقم القضية'] : '')
     + fld('eSrc','من أين أتت', v.source_place)
-    + fld('eCase','رقم القضية (اختياري — يطابقه الاستقبال مع نموذج التسليم)', v.case_no, 'mono', 'numeric', v.legacy_notes && v.legacy_notes['رقم القضية'] ? 'في الإكسل: ' + v.legacy_notes['رقم القضية'] : '')
     + '<div class="row"><div class="grow">'+comboFld('eBranch','الفرع', v.branch, 'branch')+'</div><div class="grow">'+comboFld('eCenter','المركز', v.center, 'center')+'</div></div>'
     + comboFld('eDept','القسم', v.department, 'department')
     + '<div class="row"><div class="grow">'+optFld('eReason','سبب الحجز', v.impound_reason, 'impound_reason')+'</div><div class="grow">'+ynSel('ePlates','عدد اللوحات', v.plates_count==null?'':String(v.plates_count), [['','—'],['0','0'],['1','1'],['2','2']].concat(v.plates_count>2?[[String(v.plates_count),String(v.plates_count)]]:[]))+'</div></div>'
@@ -1839,14 +1839,12 @@ var HO_RESULT = {match:'اللوحة مطابقة', reversed:'اللوحة مط�
 var HO_SHOT = null;   // صورة النموذج قبل الرفع
 function hoPlate(f){ return (f.plate_letters ? f.plate_letters.split('').join(' ') + ' ' : '') + (f.plate_digits || ''); }
 function handoverBlock(f){
-  var plateOk = f.result==='match'||f.result==='reversed', caseBad = f.case_checked && f.case_result !== 'match';
-  var cls = plateOk && !caseBad ? 'ok' : (f.override_at ? 'warn' : 'err');
+  var cls = f.result==='match'||f.result==='reversed' ? 'ok' : (f.override_at ? 'warn' : 'err');
   var h = '<div class="relbox"><div class="msg '+cls+'" style="margin-bottom:6px">'
     + (cls==='ok' ? '✓ ' : '✗ ') + esc(HO_RESULT[f.result]||f.result)
-    + (f.case_checked ? ' — ' + (caseBad ? 'رقم القضية غير مطابق' : 'رقم القضية مطابق') : '')
     + (f.override_at ? ' — اعتمده المدير' : '') + '</div><dl class="kv">'
     + kv('لوحة النموذج', hoPlate(f), true) + kv('لوحة المركبة', f.vehicle_plate, true)
-    + kv('رقم القضية', f.case_no ? f.case_no + (f.case_result==='match' ? ' ✓ مطابق ' + (f.case_checked ? 'لمدخل البيانات' : 'للسجل') : f.case_result==='mismatch' ? ' ✗ يختلف عن ' + (f.case_checked ? 'مدخل البيانات' : 'السجل') : '') : '')
+    + kv('رقم القضية', f.case_no ? f.case_no + (f.case_result==='match' ? ' ✓ مطابق للسجل' : f.case_result==='mismatch' ? ' ✗ يختلف عن السجل' : '') : '')
     + kv('رفعه', f.uploaded_name + ' — ' + fmtDT(f.uploaded_at))
     + (f.override_at ? kv('اعتماد المدير', f.override_name + ' — ' + fmtDT(f.override_at)) + kv('السبب', f.override_reason) : '')
     + '</dl><div class="row" style="margin-top:6px">';
@@ -1862,12 +1860,12 @@ function handoverStep(v, free, okForm){
   var h = '<p class="muted" style="margin-bottom:8px"><b>١. نموذج تسليم المركبة:</b> صوّر نموذج «تسليم مركبة» الذي أحضره العميل من الجهة كاملاً وواضحاً، ثم اكتب حروف اللوحة وأرقامها <b>كما هي في النموذج</b>. يطابقها النظام مع هذه المركبة قبل التسعير.</p>';
   if(free.length) h += handoverBlock(okForm || free[0]);
   if(!okForm){
-    if(free.length) h += '<div class="msg err" style="margin-top:8px">لا يمكن التسعير بهذا النموذج. تأكد أن النموذج يخص هذه المركبة وأن اللوحة'+(v.case_required?' ورقم القضية كُتبا':' كُتبت')+' كما هي فيه، ثم أعد الرفع، أو اطلب اعتماد المدير.</div>';
+    if(free.length) h += '<div class="msg err" style="margin-top:8px">لا يمكن التسعير بهذا النموذج. تأكد أن النموذج يخص هذه المركبة وأن اللوحة كُتبت كما هي فيه، ثم أعد الرفع، أو اطلب اعتماد المدير.</div>';
     h += '<div class="relbox"><div id="hoShot"></div><div class="row"><button class="btn" id="hoUp">📷 تصوير النموذج</button>'
       + '<button class="btn ghost" id="hoFile">اختيار صورة من الجهاز</button></div>'
       + '<div class="row" style="margin-top:8px"><div class="field grow"><label>حروف اللوحة في النموذج</label><input id="hoL" placeholder="مثل: ر م ط" style="font-size:18px"></div>'
       + '<div class="field grow"><label>أرقام اللوحة في النموذج</label><input id="hoD" class="mono" inputmode="numeric" style="font-size:18px"></div></div>'
-      + '<div class="field"><label>رقم القضية في النموذج '+(v.case_required ? '<b>(إلزامي — يطابقه النظام مع ما أدخله مدخل البيانات)</b>' : '(اختياري)')+'</label><input id="hoC" class="mono" inputmode="numeric"></div>'
+      + '<div class="field"><label>رقم القضية في النموذج (اختياري)</label><input id="hoC" class="mono" inputmode="numeric"></div>'
       + '<div id="hoMsg"></div><button class="btn big" id="hoSend">رفع النموذج والتحقق من اللوحة</button></div>';
   } else {
     h += '<p class="muted" style="margin:12px 0 8px"><b>٢. التسعير:</b></p>';
@@ -1890,7 +1888,6 @@ function bindHandover(v, reload){
     var L = $('hoL').value.trim(), D = $('hoD').value.trim(), msg = $('hoMsg');
     if(!HO_SHOT){ msg.innerHTML = '<div class="msg err">صوّر نموذج التسليم أولاً</div>'; return; }
     if(!L || !D){ msg.innerHTML = '<div class="msg err">اكتب حروف اللوحة وأرقامها كما هي في النموذج</div>'; return; }
-    if(v.case_required && !$('hoC').value.trim()){ msg.innerHTML = '<div class="msg err">اكتب رقم القضية كما هو في النموذج</div>'; return; }
     var btn = this; btn.disabled = true;
     msg.innerHTML = '<div class="msg warn">جارٍ رفع النموذج…</div>';
     var up = HO_SHOT.path ? Promise.resolve(HO_SHOT.path) : filesFn({action:'upload', count:1}).then(function(j){
@@ -1923,6 +1920,8 @@ function bindHandover(v, reload){
 }
 function requestForm(v){
   return '<p class="muted" style="margin-bottom:10px">بعد الاتفاق مع العميل اكتب المبلغ واختر طريقة الدفع وأرسلهما للصندوق، ثم وجّه العميل للصندوق للسداد. أيام الإيواء حتى اليوم: <b class="mono">'+days(v.entry_at)+'</b></p>'
+    + (v.case_no ? '<dl class="kv" style="margin-bottom:8px">' + kv('رقم القضية', v.case_no, true) + '</dl>'
+       : '<div class="field"><label>رقم القضية <b>(إلزامي — لم يُسجّله مدخل البيانات)</b></label><input id="rCase" class="mono" inputmode="numeric" style="font-size:18px"></div>')
     + '<div class="row"><div class="field grow"><label>المبلغ المتفق عليه (ر.س)</label><input id="rAmt" class="mono" inputmode="decimal" style="font-size:20px"></div>'
     + '<div class="field grow"><label>طريقة الدفع</label><select id="rMethod" style="font-size:18px"><option value="">— اختر —</option>'+payOpts('')+'</select></div></div>'
     + '<div class="row"><div class="field grow"><label>اسم العميل</label><input id="rName"></div><div class="field grow"><label>جوال العميل</label><input id="rPhone" class="mono" inputmode="tel" placeholder="05xxxxxxxx"></div></div>'
@@ -1991,9 +1990,12 @@ function bindRelease(v, cur, reload){
     if(!(amt > 0)){ $('rMsg').innerHTML = '<div class="msg err">اكتب المبلغ المتفق عليه</div>'; return; }
     var meth = $('rMethod').value;
     if(!meth){ $('rMsg').innerHTML = '<div class="msg err">اختر طريقة الدفع</div>'; return; }
+    var cno = $('rCase') ? $('rCase').value.trim() : '';
+    if($('rCase') && !cno){ $('rMsg').innerHTML = '<div class="msg err">اكتب رقم القضية</div>'; return; }
     if(!window.confirm('إرسال '+money(amt)+' ر.س — '+PAY[meth]+' إلى الصندوق؟')) return;
     this.disabled = true;
-    rpc('imp_release_request', {p_vehicle:v.id, p_amount:amt, p_customer_name:$('rName').value, p_customer_phone:$('rPhone').value, p_note:$('rNote').value, p_method:meth})
+    (cno ? rpc('imp_case_set', {p_vehicle:v.id, p_case_no:cno}).then(function(){ v.case_no = cno; }) : Promise.resolve())
+      .then(function(){ return rpc('imp_release_request', {p_vehicle:v.id, p_amount:amt, p_customer_name:$('rName').value, p_customer_phone:$('rPhone').value, p_note:$('rNote').value, p_method:meth}); })
       .then(function(){ toast('✓ أُرسل المبلغ إلى الصندوق'); return reload(); })
       .catch(function(e){ $('rSend').disabled = false; $('rMsg').innerHTML = '<div class="msg err">'+esc(e.message)+'</div>'; });
   };
