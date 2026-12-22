@@ -1067,14 +1067,17 @@ function renderVehicle(V, v){
     + kv('الضابط الموقّع', v.officer_name) + kv('من أين أتت', v.source_place) + kv('رقم القضية', v.case_no, true)
     + kv('عدد اللوحات', v.plates_count==null?'':String(v.plates_count), true) + kv('سبب الحجز', v.impound_reason) + kv('الفرع', v.branch)
     + kv('القسم', v.department) + kv('المركز', v.center) + kv('مفتاح', ynTxt(v.has_key)) + kv('مسجل', ynTxt(v.has_recorder))
+    + (v.location ? '' : kv('المربع', bayOf(v)))
     + kv('السائق', v.driver && v.driver.name) + kv('السائق الثاني', v.driver2 && v.driver2.name)
     + kv('سجّلها', v.created_by) + kv('راجعها', v.reviewed_by ? v.reviewed_by + ' — ' + fmtDT(v.reviewed_at) : '') + '</dl>';
   h += '</div></div>';
   if(can('reception','accountant') && v.site !== 'archive') h += '<div class="card" id="relCard"><h3>أمر الخروج</h3><div class="muted">جارٍ التحميل…</div></div>';
 
-  if(v.legacy_notes && Object.keys(v.legacy_notes).length){
+  // المربع يظهر في البيانات أو الموقع، وقد يُسجَّل لمركبة ليست من الإكسل
+  var legacyKeys = Object.keys(v.legacy_notes||{}).filter(function(k){ return k !== 'المربع'; });
+  if(legacyKeys.length){
     h += '<div class="card"><h3>بيانات من سجل الإكسل السابق (صف '+v.legacy_row+')</h3><dl class="kv">'
-      + Object.keys(v.legacy_notes).map(function(k){ return kv(k, v.legacy_notes[k]); }).join('') + '</dl></div>';
+      + legacyKeys.map(function(k){ return kv(k, v.legacy_notes[k]); }).join('') + '</dl></div>';
   }
 
   if(!v.photos_hidden && (v.site !== 'archive' || bel.length)) h += '<div class="card"><div class="row"><h3 class="grow">المقتنيات</h3>'
@@ -1294,10 +1297,13 @@ function editForm(v){
     + '<div class="row"><div class="grow">'+ynSel('eKey','مفتاح', yn(v.has_key), YN_OPTS)+'</div><div class="grow">'+ynSel('eRec','مسجل', yn(v.has_recorder), YN_OPTS)+'</div></div>'
     + '<div class="row"><div class="field grow"><label>السائق</label><div id="eDrvBox"><select id="eDrv"><option value="">جارٍ التحميل…</option></select></div></div>'
     + '<div class="field grow"><label>السائق الثاني (اختياري) — من خارج المؤسسة</label><input id="eDrv2" value="'+esc(v.driver2 ? v.driver2.name : '')+'" placeholder="اكتب الاسم" autocomplete="off"></div></div>'
+    + fld('eBay','رقم المربع (اختياري) — مكان المركبة في الحوش', bayOf(v))
     + '<div class="field"><label>ملاحظات</label><textarea id="eNotes">'+esc(v.notes)+'</textarea></div>'
     + '<div id="eChecks"></div><div id="eMsg"></div>'
     + '<button class="btn '+(v.status===1?'ok':'')+' big" id="eSave">'+(v.status===1?'✓ حفظ — مكتملة البيانات':'حفظ التعديل')+'</button>';
 }
+/* المربع: من الموقع إن كان متاحاً للدور، وإلا من بيانات الملف */
+function bayOf(v){ return (v.location && v.location.bay) || (v.legacy_notes && v.legacy_notes['المربع']) || ''; }
 var YN_OPTS = [['','—'],['1','يوجد'],['0','لا يوجد']];
 function yn(b){ return b === true ? '1' : b === false ? '0' : ''; }
 function ynTxt(b){ return b === true ? 'يوجد' : b === false ? 'لا يوجد' : ''; }
@@ -1385,7 +1391,7 @@ function vinCheck(){
   return $('eVinNs').checked;
 }
 /* مسودة مدخل البيانات: ما كتبه قبل الحفظ يبقى على الجهاز إذا خرج من الصفحة */
-var EDIT_FIELDS = ['eIno','ePlate','eVin','eMake','eYear','eColor','eClass','eOfficer','eSrc','eCase','ePlates','eKey','eRec','eReason','eBranch','eCenter','eDept','eNotes','eDrv2'];
+var EDIT_FIELDS = ['eIno','ePlate','eVin','eMake','eYear','eColor','eClass','eOfficer','eSrc','eCase','ePlates','eKey','eRec','eReason','eBranch','eCenter','eDept','eBay','eNotes','eDrv2'];
 /* القيمة الأصلية للحقل: للقوائم المنسدلة الخيار المحدد أصلاً */
 function fldDefault(el){
   if(el.tagName !== 'SELECT') return el.defaultValue;
@@ -1437,7 +1443,7 @@ function bindEdit(v){
       make_model:$('eMake').value, model_year:$('eYear').value, color:$('eColor').value, vehicle_class:$('eClass').value,
       officer_name:$('eOfficer').value, source_place:$('eSrc').value, case_no:$('eCase').value, notes:$('eNotes').value,
       plates_count:$('ePlates').value, has_key:$('eKey').value, has_recorder:$('eRec').value,
-      impound_reason:$('eReason').value, branch:$('eBranch').value, center:$('eCenter').value, department:$('eDept').value,
+      impound_reason:$('eReason').value, branch:$('eBranch').value, center:$('eCenter').value, department:$('eDept').value, bay:$('eBay').value,
       driver_id:$('eDrv').value, driver2_name: $('eDrv2').value.trim()}})
     .then(function(r){
       try{ localStorage.removeItem(editKey(v)); }catch(e){}
