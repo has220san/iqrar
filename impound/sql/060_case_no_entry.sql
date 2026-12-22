@@ -85,7 +85,7 @@ begin
   res := res || jsonb_build_object('case_required', coalesce(res->>'case_no','') <> '');
   if s.role = 'reception' then
     res := res - 'case_no';
-    if res->'legacy_notes' is not null then res := jsonb_set(res, '{legacy_notes}', (res->'legacy_notes') - 'رقم القضية'); end if;
+    if jsonb_typeof(res->'legacy_notes') = 'object' then res := jsonb_set(res, '{legacy_notes}', (res->'legacy_notes') - 'رقم القضية'); end if;
   end if;
   return res || jsonb_build_object('driver2', (select jsonb_build_object('id',d.id,'name',d.name) from imp_vehicles v
                                                join imp_drivers d on d.id = v.driver2_id where v.id = p_id));
