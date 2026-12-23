@@ -2173,7 +2173,7 @@ function viewPrint(V, p){
                : '<table class="t"><tr><th>البند</th><th>المبلغ (ر.س)</th></tr>'
                  + invItems(r).map(function(x){ return '<tr><td>'+esc(x.desc)+'</td><td class="mono">'+money(x.amount)+'</td></tr>'; }).join('')
                  + '<tr><th>الإجمالي</th><th class="mono">'+money(r.amount)+'</th></tr></table>'
-                 + '<dl class="kv" style="margin-top:8px">' + kv('طريقة الدفع', PAY[r.pay_method]) + kv('التاريخ', fmtDT(r.paid_at)) + kv('أمين الصندوق', r.paid_name) + '</dl>'
+                 + '<dl class="kv" style="margin-top:8px">' + kv('طريقة الدفع', PAY[r.pay_method]) + kv('التاريخ', fmtDT(r.paid_at)) + '</dl>'
                  + '<p class="muted" style="margin-top:6px">المؤسسة غير مسجلة في ضريبة القيمة المضافة.</p>')
       + sealBox() + '</div>';
     var msg = isExit
