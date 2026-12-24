@@ -3146,6 +3146,20 @@ function viewDaNew(V, args){
   if($('daShot')) $('daShot').onclick = function(){ addShot(mode === 'scan'); };
   if($('daMore')) $('daMore').onclick = function(){ addShot(false); };
 
+  /* السائق يطلب أجرة المركبة مرة واحدة: ننبّهه فور كتابة اللوحة (والخادم يمنع التكرار عند الحفظ) */
+  if(kind === 'trip' && !did){
+    var tripCheck = function(){
+      var pl = $('daPlate').value.trim();
+      if(!pl){ $('daMsg').innerHTML = ''; return; }
+      rpc('imp_da_trip_check', {p_plate: pl}).then(function(r){
+        if(!$('daPlate') || $('daPlate').value.trim() !== pl) return;
+        $('daMsg').innerHTML = r.message ? '<div class="msg err">'+esc(r.message)+'</div>' : '';
+      }).catch(function(){});
+    };
+    $('daPlate').onchange = tripCheck;
+    tripCheck();
+  }
+
   $('daSave').onclick = function(){
     var amt = parseFloat(String($('daAmt').value).replace(/[^\d.\-]/g,''));
     var msg = '';
