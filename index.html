@@ -471,12 +471,19 @@
 
     .btn-drive:hover { background: #c8e6c9; }
 
+    /* في الشريط العلوي الثابت، فيبقى ظاهراً على الجوال وعند التمرير */
     .btn-archive {
-      background: #eef2ff;
-      color: #3730a3;
-      border: 1.5px solid #c7d2fe;
-      flex: 0;
-      padding: 14px 22px;
+      background: white;
+      color: var(--primary);
+      border: none;
+      border-radius: 9px;
+      padding: 10px 20px;
+      font-family: 'Cairo', sans-serif;
+      font-size: 0.95rem;
+      font-weight: 700;
+      cursor: pointer;
+      white-space: nowrap;
+      margin-inline-start: auto;
     }
     .btn-archive:hover { background: #e0e7ff; }
 
@@ -512,6 +519,8 @@
       .form-grid { grid-template-columns: 1fr; }
       .signatures-grid { grid-template-columns: 1fr; }
       .header-meta { display: none; }
+      .page-header { padding: 12px 14px; gap: 10px; }
+      .btn-archive { padding: 9px 13px; font-size: 0.85rem; }
       .btn-main { font-size: 0.85rem; }
     }
   </style>
@@ -543,6 +552,7 @@
       <h1>مؤسسة علي عبدالله الصميل التجارية</h1>
       <p>لتأجير الونشات وسحب السيارات &nbsp;|&nbsp; نتوسط في بيع وشراء السيارات المصدومة والتالفة</p>
     </div>
+    <button class="btn-archive" onclick="openArchive()">📁 الأرشيف</button>
     <div class="header-meta">
       <span id="userBadge" style="font-weight:700;color:#fff;">👤</span>
       <a href="home.html" style="display:inline-block;background:rgba(255,255,255,0.15);color:white;border:1px solid rgba(255,255,255,0.3);border-radius:6px;padding:4px 12px;cursor:pointer;font-family:'Cairo',sans-serif;font-size:0.75rem;margin-right:8px;text-decoration:none;">↩ الرئيسية</a>
@@ -797,7 +807,6 @@
       <button class="btn-main btn-save-all" onclick="saveAll()" id="saveBtn">
         💾 حفظ الإقرار
       </button>
-      <button class="btn-main btn-archive" onclick="openArchive()">📁 الأرشيف</button>
       <button class="btn-main btn-clear" onclick="clearAll()">🗑 مسح</button>
     </div>
 
