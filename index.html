@@ -887,13 +887,25 @@ function isMine(row) {
   return row.user_id === currentUser.id || (OLD_IDS[currentUser.id] && row.user_id === OLD_IDS[currentUser.id]);
 }
 
+// انتهت الجلسة أثناء العمل: يُطلب الدخول من جديد ويبقى ما كُتب في النموذج كما هو
+let resuming = false;
+function sessionExpired() {
+  resuming = true;
+  try { localStorage.removeItem(SESSION_KEY); } catch (e) {}
+  closeArchive();
+  document.getElementById('appScreen').style.display = 'none';
+  document.getElementById('loginScreen').style.display = 'flex';
+  loginError('انتهت جلستك. ادخل من جديد، وما كتبته في النموذج باقٍ كما هو.');
+}
+
 function enterApp(user) {
   currentUser = user;
   document.getElementById('loginScreen').style.display = 'none';
   document.getElementById('appScreen').style.display = 'block';
   const badge = document.getElementById('userBadge');
   if (badge) badge.textContent = '👤 ' + user.name + ' · ' + user.role;
-  initAll();
+  if (resuming) resuming = false;
+  else initAll();
 }
 
 async function doLogin() {
@@ -928,6 +940,7 @@ async function doLogout() {
   let token = null;
   try { token = localStorage.getItem(SESSION_KEY); localStorage.removeItem(SESSION_KEY); } catch (e) {}
   if (token) { try { await authRpc('app_logout', { p_token: token }); } catch (e) {} }
+  resuming = false;
   currentUser = null;
   document.getElementById('appScreen').style.display = 'none';
   document.getElementById('loginScreen').style.display = 'flex';
@@ -1220,28 +1233,25 @@ ${d.buyer_approved ? `<div style="margin:10px 26px;background:#e8f5e9;border:1.5
 // ============================================================
 //   SUPABASE — قاعدة البيانات والأرشيف
 // ============================================================
-const SUPABASE_URL = 'https://bneybvopomufbrsxvgde.supabase.co';
-const SUPABASE_KEY = 'sb_publishable_pZG6Rhxqo48NiquYHwcVxA_MZccyJud';
-const TABLE = 'iqrarat';
-
 let editingId = null;       // معرّف الإقرار الجاري تعديله (null = جديد)
 let archiveCache = [];      // ذاكرة مؤقتة للأرشيف
 
-async function sbRequest(method, path, body) {
-  const opts = {
-    method,
-    headers: {
-      'apikey': SUPABASE_KEY,
-      'Authorization': 'Bearer ' + SUPABASE_KEY,
-      'Content-Type': 'application/json',
-      'Prefer': method === 'POST' ? 'return=representation' : 'return=representation'
-    }
-  };
-  if (body) opts.body = JSON.stringify(body);
-  const res = await fetch(SUPABASE_URL + '/rest/v1/' + path, opts);
-  if (!res.ok) throw new Error('Supabase error ' + res.status + ': ' + await res.text());
+// كل قراءة أو كتابة تمر بدالة في الخادم تتحقق من جلسة البوابة، ولا وصول مباشر للجدول
+async function iqRpc(fn, args) {
+  let token = '';
+  try { token = localStorage.getItem(SESSION_KEY) || ''; } catch (e) {}
+  const res = await fetch(AUTH_URL + '/rest/v1/rpc/' + fn, {
+    method: 'POST',
+    headers: { 'apikey': AUTH_KEY, 'Authorization': 'Bearer ' + AUTH_KEY, 'Content-Type': 'application/json' },
+    body: JSON.stringify(Object.assign({ p_token: token }, args))
+  });
   const text = await res.text();
-  return text ? JSON.parse(text) : null;
+  let body = null;
+  try { body = text ? JSON.parse(text) : null; } catch (e) {}
+  if (res.ok) return body;
+  const msg = (body && body.message) || ('خطأ ' + res.status);
+  if (msg === 'SESSION_EXPIRED') sessionExpired();
+  throw new Error(msg === 'NO_ACCESS' ? NO_ACCESS_MSG : msg);
 }
 
 // ===== حفظ الإقرار =====
@@ -1260,23 +1270,19 @@ async function saveAll() {
     purpose: d.purpose,
     s_m_name: d.s_m_name, s_m_mob: d.s_m_mob, s_b_name: d.s_b_name, s_b_mob: d.s_b_mob,
     sig1: sigData[1] || '', sig2: sigData[2] || '',
-    est_role: d.est_role, notes: d.notes,
-    user_id: currentUser ? currentUser.id : '',
-    user_name: currentUser ? currentUser.name : ''
+    est_role: d.est_role, notes: d.notes
   };
 
   try {
     let savedId = editingId;
     if (editingId) {
       showToast('☁️ جارٍ تحديث الإقرار...');
-      // التعديل لا ينقل الإقرار من حساب من حرّره أول مرة
-      const { user_id, user_name, ...changes } = record;
-      await sbRequest('PATCH', TABLE + '?id=eq.' + editingId, changes);
+      await iqRpc('iq_save', { p_id: editingId, p_data: record });
       showToast('✅ تم تحديث الإقرار!');
     } else {
       showToast('☁️ جارٍ حفظ الإقرار...');
-      const inserted = await sbRequest('POST', TABLE, record);
-      savedId = (inserted && inserted[0]) ? inserted[0].id : null;
+      const saved = await iqRpc('iq_save', { p_id: null, p_data: record });
+      savedId = saved ? saved.id : null;
       showToast('✅ تم حفظ الإقرار في الأرشيف!');
     }
     // اعرض خيار رابط موافقة المشتري
@@ -1345,7 +1351,7 @@ async function openArchive() {
   const list = document.getElementById('archiveList');
   list.innerHTML = '<div style="text-align:center;padding:40px;color:#6b7a8d;">جارٍ التحميل...</div>';
   try {
-    archiveCache = await sbRequest('GET', TABLE + '?order=created_at.desc');
+    archiveCache = await iqRpc('iq_list', {});
     // من لم يحفظ إقراراً بحسابه بعد يرى أرشيف المؤسسة كاملاً بدل قائمة فارغة
     if (archiveScope === 'mine' && archiveCache.length && !archiveCache.some(isMine)) setArchiveScope('all');
     else applyScopeAndRender();
@@ -1437,7 +1443,7 @@ async function deleteIqrar(id) {
   const name = row ? (row.m_name || '') + ' ← ' + (row.b_name || '') : '';
   if (!confirm('هل أنت متأكد من حذف هذا الإقرار نهائياً؟\n\n' + name + '\n\nلا يمكن التراجع بعد الحذف.')) return;
   try {
-    await sbRequest('DELETE', TABLE + '?id=eq.' + id);
+    await iqRpc('iq_delete', { p_id: id });
     archiveCache = archiveCache.filter(r => r.id !== id);
     applyScopeAndRender();
     showToast('🗑 تم حذف الإقرار');
