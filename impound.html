@@ -684,7 +684,7 @@ function route(){
   var V = $('view'); window.scrollTo(0,0);
   var r = {'#dash':viewDash,'#new':viewIntake,'#incoming':viewIncoming,'#review':viewReview,'#list':viewList,
            '#v':viewVehicle,'#drivers':viewDrivers,'#staff':viewStaff,'#outbox':viewOutbox,
-           '#release':viewReleaseQueue,'#cashier':viewCashier,'#print':viewPrint,'#waiver':viewWaiver,'#gate':viewGate,
+           '#release':viewReleaseQueue,'#cashier':viewCashier,'#print':viewPrint,'#waiver':viewWaiver,'#iqrar':viewIqrar,'#gate':viewGate,
            '#accounts':viewAccounts,'#acct':viewAcct,'#maint':viewMaint,'#daNew':viewDaNew,'#dq':viewDriverLookup,
            '#vouchers':viewVouchers,'#vnew':viewVoucherNew,'#vch':viewVoucher,'#reports':viewReports,'#daEdit':viewDaEdit,
            '#invEdit':viewInvoiceEdit,'#iedit':viewIntakeEdit,'#my':viewMyVouchers,'#myv':viewMyVoucher,'#quotes':viewQuotes,'#quote':viewQuote,'#qedit':viewQuoteEdit}[p[0].split('?')[0]] || viewDash;
@@ -1073,6 +1073,8 @@ function renderVehicle(V, v){
   h += '</div></div>';
   if(can('reception','accountant') && v.site !== 'archive') h += '<div class="card" id="relCard"><h3>أمر الخروج</h3><div class="muted">جارٍ التحميل…</div></div>';
 
+  if(can('reception','accountant')) h += '<div id="iqBox"></div>';
+
   // المربع يظهر في البيانات أو الموقع، وقد يُسجَّل لمركبة ليست من الإكسل
   var legacyKeys = Object.keys(v.legacy_notes||{}).filter(function(k){ return k !== 'المربع'; });
   if(legacyKeys.length){
@@ -1121,6 +1123,7 @@ function renderVehicle(V, v){
   if($('vDel')) $('vDel').onclick = function(){ deleteVehicle(v, $('vDel')); };
   if($('locOpen')) $('locOpen').onclick = function(){ openLocEdit(v); };
   if($('relCard')) releaseCard(v);
+  if($('iqBox')) vehicleIqrars(v);
   vehicleVouchers(v);
 }
 /* تعديل صور المركبة: المحاسب والمدير في أي حالة قبل الخروج (058) */
@@ -1171,7 +1174,7 @@ function deleteVehicle(v, btn){
 function kv(k, val, mono){ return (val === null || val === undefined || val === '') ? '' : '<dt>'+esc(k)+'</dt><dd'+(mono?' class="mono"':'')+'>'+esc(val)+'</dd>'; }
 function auditLabel(a){ return {intake:'تسجيل دخول',intake_driver:'تسجيل دخول من السائق',intake_edit:'تعديل التسجيل / الصور',guard_check:'مطابقة الحارس وتصوير مكانها في الحوش',review:'مراجعة وحفظ',edit:'تعديل',belongings:'صور مقتنيات',transfer_send:'إرسال للنقل',transfer_receive:'استلام بعد النقل',
   release_request:'إرسال المبلغ للصندوق',release_cancel:'إلغاء طلب أمر الخروج',payment:'سداد في الصندوق',exit_order:'أمر خروج',gate_exit:'خروج من البوابة',exit_prep:'تجهيز الحارس للمركبة',exit_waiver:'موافقة العميل على إقرار الاستلام',exit_void:'إلغاء أمر الخروج',exit_direct_invoice:'أمر خروج مباشر من فاتورة',exit_no_invoice:'أمر خروج بدون فاتورة',exit_pre_system:'تسجيل خروج قبل النظام (أمر خروج سابق)',release_void:'إلغاء الطلب والفاتورة',
-  handover_upload:'رفع نموذج تسليم المركبة',location_edit:'تعديل موقع المركبة',vehicle_delete:'حذف ملف المركبة',handover_override:'اعتماد المدير لنموذج التسليم',
+  handover_upload:'رفع نموذج تسليم المركبة',iqrar_copy:'حفظ نسخة إقرار التنازل',location_edit:'تعديل موقع المركبة',vehicle_delete:'حذف ملف المركبة',handover_override:'اعتماد المدير لنموذج التسليم',
   voucher_payment:'أمر صرف',voucher_receipt:'سند قبض',voucher_pay:'تنفيذ الصرف',voucher_cancel:'إلغاء سند',voucher_notes:'تعديل الملاحظات',voucher_staff_sign:'توقيع الموظف',voucher_party_sign:'توقيع الطرف الآخر'}[a] || a; }
 var AUDIT_F = {impound_no:'رقم الإيواء',plate:'اللوحة',vin:'رقم الهيكل',make_model:'النوع',model_year:'الموديل',color:'اللون',vehicle_class:'التصنيف',
   officer_name:'الضابط',source_place:'من أين أتت',case_no:'رقم القضية',notes:'ملاحظات',plates_count:'عدد اللوحات',impound_reason:'سبب الحجز',branch:'الفرع',
@@ -1189,6 +1192,7 @@ function auditText(a){
   if(a.action==='transfer_send') return SITES[a.changes.from]+' → '+SITES[a.changes.to];
   if(a.action==='release_request') return money(a.changes.amount)+' ر.س'+(a.changes.customer?' — '+a.changes.customer:'');
   if(a.action==='release_cancel') return a.changes.reason||'';
+  if(a.action==='iqrar_copy') return (a.changes.snd||'')+(a.changes.version>1?' — نسخة '+a.changes.version:'')+(a.changes.approved?' — بموافقة المُقِر':'');
   if(a.action==='handover_upload') return (HO_RESULT[a.changes.result]||a.changes.result)+(a.changes.plate?' — لوحة النموذج: '+a.changes.plate:'');
   if(a.action==='handover_override') return a.changes.reason||'';
   if(a.action==='payment') return 'فاتورة '+(a.changes.nq_invoice_no || 'IMP-'+String(a.changes.invoice_no).padStart(6,'0'))+' — '+money(a.changes.amount)+' ر.س — '+(PAY[a.changes.method]||'');
@@ -2464,6 +2468,62 @@ function viewWaiver(V, p){
     if(!r.waiver_signed) throw new Error('لم يوافق العميل على الإقرار بعد');
     V.innerHTML = '<div class="row noprint" style="margin-bottom:10px"><a class="btn ghost" href="#v/'+(r.vehicle_id||vid)+'">→ ملف المركبة</a><span class="grow"></span>'
       + '<button class="btn" onclick="window.print()">طباعة</button></div><div class="card">' + waiverDoc(r) + '</div>';
+  }).catch(function(e){ fail(V,e); });
+}
+
+/* ---- نسخة إقرار التنازل في ملف المركبة: تُحفظ تلقائياً من صفحة التنازلات (066) ---- */
+function iqTag(x){ return x.approved ? '<span class="tag s2">✓ موثّق بموافقة المُقِر</span>' : '<span class="tag s1">⏳ بانتظار موافقة المُقِر</span>'; }
+function vehicleIqrars(v){
+  rpc('imp_vehicle_iqrar_list', {p_vehicle:v.id}).then(function(rows){
+    var box = $('iqBox'); if(!box || !rows.length) return;
+    var by = {}, ids = [];
+    rows.forEach(function(x){ if(!by[x.iqrar_id]){ by[x.iqrar_id] = []; ids.push(x.iqrar_id); } by[x.iqrar_id].push(x); });
+    function link(x){ return '#iqrar/'+v.id+'/'+x.id; }
+    box.innerHTML = '<div class="card"><h3>إقرار التنازل</h3>' + ids.map(function(k){
+      var x = by[k][0], old = by[k].slice(1);
+      var diff = [x.plate_ok ? '' : 'اللوحة في الإقرار «'+(x.car_plate||'')+'»', x.vin_ok ? '' : 'رقم الهيكل في الإقرار «'+(x.car_vin||'')+'»'].filter(Boolean);
+      return '<div style="padding:8px 0;border-top:1px solid var(--line)"><div class="row"><div class="grow"><b>'+esc(x.m_name||'—')+' ← '+esc(x.b_name||'—')+'</b> '+iqTag(x)
+        + (x.deleted_at ? ' <span class="tag">حُذف من الأرشيف '+fmtDate(x.deleted_at)+'</span>' : '')
+        + '<div class="muted">سند <bdi class="mono">'+esc(x.snd||'—')+'</bdi> · <bdi>'+esc(x.date||'—')+'</bdi>'+(x.user_name ? ' · حرّره <bdi>'+esc(x.user_name)+'</bdi>' : '')+'</div></div>'
+        + '<a class="btn ghost" href="'+link(x)+'">عرض وطباعة</a></div>'
+        + (diff.length ? '<div class="msg warn" style="margin-top:8px">تأكد من المركبة: '+esc(diff.join('، '))+' يختلف عن هذا الملف.</div>' : '')
+        + (old.length ? '<details style="margin-top:6px"><summary>نسخ قبل التعديل ('+old.length+')</summary>' + old.map(function(o){
+            return '<div style="margin-top:6px"><a href="'+link(o)+'">نسخة '+o.version+'</a> <span class="muted">حُفظت '+fmtDT(o.saved_at)+(o.approved ? ' · كانت موثّقة بموافقة المُقِر' : '')+'</span></div>'; }).join('') + '</details>' : '')
+        + '</div>'; }).join('') + '</div>';
+  }).catch(function(e){
+    if(/Could not find the function/i.test(e.code||'')) return;   // لم يُنفَّذ 066 بعد
+    if($('iqBox')) $('iqBox').innerHTML = '<div class="card"><h3>إقرار التنازل</h3><div class="msg err">'+esc(e.message)+'</div></div>';
+  });
+}
+function iqSig(x){ return /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+\/=]+$/.test(x||'') ? '<img src="'+x+'" alt="التوقيع" style="max-width:100%;height:80px;object-fit:contain;display:block;margin:auto">' : '<div class="muted" style="height:80px;text-align:center;line-height:80px">بلا توقيع</div>'; }
+function iqrarDoc(d){
+  function f(k, x, mono){ return '<div><span class="muted">'+k+':</span> <b><bdi'+(mono?' class="mono"':'')+'>'+esc(x||'—')+'</bdi></b></div>'; }
+  function sec(t, rows){ return '<h3 style="margin:12px 0 4px;border-bottom:1px solid var(--line)">'+t+'</h3><div style="display:grid;grid-template-columns:1fr 1fr;gap:3px 18px">'+rows+'</div>'; }
+  function person(p){ return f('الاسم', d[p+'_name']) + f('الجنسية', d[p+'_nat']) + f('رقم الهوية', d[p+'_id'], true) + f('تاريخها', d[p+'_iddate'], true) + f('مصدرها', d[p+'_src']) + f('الجوال', d[p+'_mob'], true); }
+  function sig(t, name, mob, img){ return '<div style="border:1px solid var(--line);border-radius:8px;padding:8px"><b>'+t+'</b>'+f('الاسم', name)+f('الجوال', mob, true)+iqSig(img)+'</div>'; }
+  var ok = d.buyer_approved === true;
+  return '<div class="doc"><div class="row"><div class="grow"><h2 style="margin:0">'+esc(ORG.name)+'</h2><b>إقرار تنازل عن سيارة</b></div>'
+    + '<div>'+f('رقم السند', d.snd, true)+f('التاريخ', d.date, true)+'</div></div><hr>'
+    + '<div>صفة المؤسسة في هذه المعاملة: <b>'+(d.est_role === 'buyer' ? 'مشترية (متنازَل إليها)' : 'بائعة (مُقِرّة)')+'</b></div>'
+    + sec('بيانات المُقِر (المتنازل)', person('m'))
+    + sec('بيانات السيارة', f('النوع', d.car_type) + f('الموديل', d.car_model) + f('اللون', d.car_color) + f('اللوحة', d.car_plate) + f('رقم الهيكل', d.car_vin, true)
+        + f('قيمة البيع', d.amount_type === 'tanazul' ? 'تنازل بدون مقابل مادي' : (d.amount_num||'—')+' ريال'+(d.amount_words ? ' ('+d.amount_words+')' : '')))
+    + sec('بيانات المتنازل إليه (المشتري)', person('b'))
+    + '<h3 style="margin:12px 0 4px;border-bottom:1px solid var(--line)">غرض البيع</h3><b>'+esc(d.purpose||'—')+'</b>'
+    + (d.purpose === 'سكراب' ? '<p class="muted">في حال بيع السيارة سكراب، يتم تسليم اللوحات للمالك وهو المسؤول عن رسوم الاستمارة والمرور ويتحمل إسقاطها من مكاتب التشليح. لا تعتبر هذه مبايعة رسمية لنقل ملكيتها لدى إدارة المرور، فقط لضمان حق الطرفين.</p>' : '')
+    + (String(d.notes||'').trim() ? '<h3 style="margin:12px 0 4px;border-bottom:1px solid var(--line)">ملاحظات</h3><div style="white-space:pre-wrap">'+esc(d.notes)+'</div>' : '')
+    + '<div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:14px;break-inside:avoid">'
+    + sig('توقيع المُقِر (المتنازل)', d.s_m_name, d.s_m_mob, d.buyer_sig_approve || d.sig1) + sig('توقيع المتنازل إليه (المشتري)', d.s_b_name, d.s_b_mob, d.sig2) + '</div>'
+    + (ok ? '<p style="margin-top:10px;text-align:center"><b>✓ موثّق بموافقة المُقِر إلكترونياً — <bdi>'+esc(fmtDT(d.buyer_approved_at))+'</bdi></b></p>' : '')
+    + '<p class="muted" style="margin-top:8px;text-align:center">هذا توثيق مساعد لا يُغني عن نقل الملكية الرسمي</p></div>';
+}
+function viewIqrar(V, p){
+  V.innerHTML = '<div class="center muted">جارٍ التحميل…</div>';
+  rpc('imp_vehicle_iqrar_get', {p_id:parseInt(p[1],10)}).then(function(c){
+    V.innerHTML = '<div class="row noprint" style="margin-bottom:10px"><a class="btn ghost" href="#v/'+c.vehicle_id+'">→ ملف المركبة</a><span class="grow"></span><button class="btn" onclick="window.print()">طباعة</button></div>'
+      + (c.version < c.last_version ? '<div class="msg warn">هذه نسخة '+c.version+' قبل التعديل، وآخر نسخة هي '+c.last_version+'.</div>' : '')
+      + (c.deleted_at ? '<div class="msg warn">حُذف هذا الإقرار من أرشيف التنازلات في '+fmtDate(c.deleted_at)+'، وهذه نسخته المحفوظة.</div>' : '')
+      + '<div class="card">' + iqrarDoc(c.data) + '</div>';
   }).catch(function(e){ fail(V,e); });
 }
 
