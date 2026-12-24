@@ -885,9 +885,18 @@ function shotRow(sample, title, hint, url, slotId, extraBtns){
   return '<div class="shot"><div class="ex">'+SAMPLE[sample]()+'<span>مثال</span></div>'
     + '<div class="cap"><div class="t">'+esc(title)+'</div>'+(hint?'<div class="s">'+esc(hint)+'</div>':'')
     + '<div class="slot '+(url?'has':'')+'" '+(slotId?'id="'+slotId+'"':(url?'onclick="viewSlot(this)"':''))+' data-cap="'+esc(title)+'">' + (url ? '<img src="'+esc(url)+'" alt=""><span class="zm">🔍 اضغط للعرض</span>' : '<b>📷</b><span>اضغط للتصوير بالكاميرا</span>') + '</div>'
-    + (slotId ? '<div class="row" style="gap:6px;margin-top:4px"><button class="btn ghost grow" style="padding:5px 6px;font-size:13px" id="cm_'+slotId+'">📷 '+(url?'إعادة بالكاميرا':'الكاميرا')+'</button>'
-        + '<button class="btn ghost grow" style="padding:5px 6px;font-size:13px" id="dv_'+slotId+'">🖼 من الجهاز</button></div>' : '')
+    + (slotId ? '<div class="row" style="gap:6px;margin-top:4px"><button class="btn ghost grow" style="padding:5px 6px;font-size:13px" id="cm_'+slotId+'">📷 '+(url?'تغيير بالكاميرا':'الكاميرا')+'</button>'
+        + '<button class="btn ghost grow" style="padding:5px 6px;font-size:13px" id="dv_'+slotId+'">🖼 '+(url?'تغيير من الجهاز':'من الجهاز')+'</button></div>' : '')
     + (extraBtns||'') + '</div></div>';
+}
+/* زر حذف صورة التُقطت ولم تُرسل بعد. attr: السمة التي يُربط بها الزر */
+function shotDel(attr, val){ return '<button class="btn ghost" style="margin-top:6px;width:100%;padding:5px 10px;font-size:13px;color:var(--danger);border-color:var(--danger)" '+attr+'="'+val+'">🗑 حذف الصورة</button>'; }
+function askDel(){ return window.confirm('حذف هذه الصورة؟'); }
+/* تغيير صورة إضافية مع بقاء نوعها وملاحظتها */
+function swapPhoto(p, src, done){
+  pickPhoto(false, src).then(function(f){ if(!f.length) return;
+    return compressImage(f[0]).then(function(b){ p.blob = b; p.blobUrl = URL.createObjectURL(b); done(); });
+  }).catch(function(){ toast('تعذّر قراءة الصورة، حاول مرة أخرى'); });
 }
 /* عرض الصورة الملتقطة بحجم كامل */
 function viewImg(src, cap){ if(!src) return; $('ovImg').src = src; $('ovCap').textContent = cap || ''; $('ov').classList.add('on'); }
@@ -938,9 +947,9 @@ function renderIntake(V){
     + '<div class="field"><label>رقم اللوحة (اختياري)</label><input id="fPlate" value="'+esc(d.plate||'')+'" placeholder="مثال: 1234 ا ب د" autocomplete="off"></div>'
     + (intakeSites().length > 1 ? '<div class="field"><label>'+(drv?'الموقع الذي أنزلت فيه المركبة *':'الموقع')+'</label>'+siteSelect('fSite', d.site, intakeSites())+'</div>' : '<p class="muted">الموقع: <b>'+esc(SITES[d.site]||'')+'</b></p>')
     + '</div><div class="card"><h3>الصور الأساسية <span class="tag '+(done===req.length?'s2':'s1')+'">'+done+' من '+req.length+'</span></h3>'
-    + INTAKE_STEPS.map(function(s){ var p = IN.photos[s.kind]; return shotRow(s.kind, s.title, s.hint, p && p.blobUrl, 'sh_'+s.kind, p && s.optional ? '<button class="btn ghost" style="margin-top:4px;padding:4px 10px" data-rmk="'+s.kind+'">✕ حذف</button>' : ''); }).join('') + '</div>'
+    + INTAKE_STEPS.map(function(s){ var p = IN.photos[s.kind]; return shotRow(s.kind, s.title, s.hint, p && p.blobUrl, 'sh_'+s.kind, p ? shotDel('data-rmk', s.kind) : ''); }).join('') + '</div>'
     + (IN.extras.length ? '<div class="card"><h3>صور إضافية ('+IN.extras.length+')</h3>' + IN.extras.map(function(p, i){
-        return shotRow(catOf(p), catTitle(catOf(p)), p.kind==='belongings' ? p.note : (p.note||'').replace(/^[^—]*—\s*/,'').replace(catTitle(catOf(p)),''), p.blobUrl, '', '<button class="btn ghost" style="margin-top:4px;padding:4px 10px" data-rm="'+i+'">✕ حذف</button>'); }).join('') + '</div>' : '')
+        return shotRow(catOf(p), catTitle(catOf(p)), p.kind==='belongings' ? p.note : (p.note||'').replace(/^[^—]*—\s*/,'').replace(catTitle(catOf(p)),''), p.blobUrl, 'ex_'+i, shotDel('data-rm', i)); }).join('') + '</div>' : '')
     + extraChooser()
     + (drv ? '' : '<div class="card"><h3>مكانها في الحوش (اختياري)</h3>'
         + (IN.wantPark || pk ? '<div id="pkGps">'+gpsBox()+'</div>' + shotRow('parking', 'المركبة في مكانها', 'تُحفظ مع إحداثيات المكان', pk && pk.blobUrl, 'sh_parking')
@@ -959,8 +968,9 @@ function renderIntake(V){
       compressImage(f[0]).then(function(b){ IN.photos[s.kind] = {kind:s.kind, blob:b, blobUrl:URL.createObjectURL(b), taken_at:Date.now()}; renderIntake(); })
         .catch(function(){ toast('تعذّر قراءة الصورة، حاول مرة أخرى'); renderIntake(); }); });
   }); });
-  [].forEach.call(V.querySelectorAll('[data-rm]'), function(b){ b.onclick = function(){ IN.extras.splice(+b.getAttribute('data-rm'), 1); renderIntake(); }; });
-  [].forEach.call(V.querySelectorAll('[data-rmk]'), function(b){ b.onclick = function(){ delete IN.photos[b.getAttribute('data-rmk')]; renderIntake(); }; });
+  [].forEach.call(V.querySelectorAll('[data-rm]'), function(b){ b.onclick = function(){ if(!askDel()) return; IN.extras.splice(+b.getAttribute('data-rm'), 1); renderIntake(); }; });
+  [].forEach.call(V.querySelectorAll('[data-rmk]'), function(b){ b.onclick = function(){ if(!askDel()) return; delete IN.photos[b.getAttribute('data-rmk')]; renderIntake(); }; });
+  IN.extras.forEach(function(p, i){ bindShot('ex_'+i, function(src){ swapPhoto(p, src, function(){ renderIntake(); }); }); });
   bindExtraChooser(function(list){ IN.extras = IN.extras.concat(list); renderIntake(); });
   if($('pkOpen')) $('pkOpen').onclick = function(){ IN.wantPark = true; gpsStart(pkTick); renderIntake(); };
   bindShot('sh_parking', function(src){
@@ -1628,13 +1638,14 @@ function intakeEditView(V, id, mode){
           + INTAKE_STEPS.map(function(st){
               var o = cur[st.kind], nw = redo[st.kind], gone = !nw && o && rm[o.id], u = nw ? nw.blobUrl : (o && !gone ? (urlCache[o.path]||'') : '');
               return shotRow(st.kind, st.title + (nw ? ' — جديدة ✓' : gone ? ' — ستُحذف عند الحفظ' : ''), st.hint, u, 'rd_'+st.kind,
-                nw ? '<button class="btn ghost" style="margin-top:4px;padding:4px 10px" data-undo="'+st.kind+'">تراجع عن الجديدة</button>'
+                nw && !o ? shotDel('data-undo', st.kind)
+                : nw ? '<button class="btn ghost" style="margin-top:4px;padding:4px 10px" data-undo="'+st.kind+'">تراجع عن الجديدة</button>'
                 : full && o ? rmBtn(o.id) : '');
             }).join('') + '</div>'
           + (oldExtra.length || extra.length ? '<div class="card"><h3>صور إضافية</h3>' + oldExtra.map(function(p){
                 var gone = full && rm[p.id];
                 return shotRow(catOf(p), catTitle(catOf(p)) + (gone ? ' — ستُحذف عند الحفظ' : ''), p.note, gone ? '' : urlCache[p.path]||'', '', full ? rmBtn(p.id) : ''); }).join('')
-              + extra.map(function(p, i){ return shotRow(catOf(p), catTitle(catOf(p)) + ' — جديدة', '', p.blobUrl, '', '<button class="btn ghost" style="margin-top:4px;padding:4px 10px" data-rm="'+i+'">✕ حذف</button>'); }).join('') + '</div>' : '')
+              + extra.map(function(p, i){ return shotRow(catOf(p), catTitle(catOf(p)) + ' — جديدة', '', p.blobUrl, 'nx_'+i, shotDel('data-rm', i)); }).join('') + '</div>' : '')
           + extraChooser()
           + (canPark && (isChk || !hasPark) ? '<div class="card"><h3>مكانها في الحوش (اختياري)</h3>'
               + (wantPark || park ? '<div id="gBox">'+gpsBox()+'</div>' + shotRow('parking', 'المركبة في مكانها', 'تُحفظ مع إحداثيات المكان', park && park.blobUrl, 'gCap')
@@ -1656,8 +1667,9 @@ function intakeEditView(V, id, mode){
           pickPhoto(false, src).then(function(fs){ if(!fs.length) return; compressImage(fs[0]).then(function(bl){ redo[st.kind] = {kind:st.kind, blob:bl, blobUrl:URL.createObjectURL(bl), note: cur[st.kind] ? 'صورة أوضح' : ''}; if(cur[st.kind]) delete rm[cur[st.kind].id]; draw(); })
             .catch(function(){ toast('تعذّر قراءة الصورة، حاول مرة أخرى'); }); });
         }); });
-        [].forEach.call(V.querySelectorAll('[data-undo]'), function(b){ b.onclick = function(){ delete redo[b.getAttribute('data-undo')]; draw(); }; });
-        [].forEach.call(V.querySelectorAll('[data-rm]'), function(b){ b.onclick = function(){ extra.splice(+b.getAttribute('data-rm'), 1); draw(); }; });
+        [].forEach.call(V.querySelectorAll('[data-undo]'), function(b){ b.onclick = function(){ var k = b.getAttribute('data-undo'); if(!cur[k] && !askDel()) return; delete redo[k]; draw(); }; });
+        [].forEach.call(V.querySelectorAll('[data-rm]'), function(b){ b.onclick = function(){ if(!askDel()) return; extra.splice(+b.getAttribute('data-rm'), 1); draw(); }; });
+        extra.forEach(function(p, i){ bindShot('nx_'+i, function(src){ swapPhoto(p, src, draw); }); });
         [].forEach.call(V.querySelectorAll('[data-rmph]'), function(b){ b.onclick = function(){ var k = b.getAttribute('data-rmph'); if(rm[k]) delete rm[k]; else rm[k] = 1; draw(); }; });
         bindExtraChooser(function(list){ extra = extra.concat(list); draw(); });
         if($('pkOpen')) $('pkOpen').onclick = function(){ wantPark = true; gpsStart(tick); draw(); };
@@ -3117,27 +3129,46 @@ function viewDaNew(V, args){
 
   function drawPh(){
     if(!$('daPh')) return;
-    $('daPh').innerHTML = F.photos.map(function(p, i){ return '<div class="ph"><img src="'+p.blobUrl+'" alt=""><span>صورة '+(i+1)+'</span></div>'; }).join('');
+    $('daPh').innerHTML = F.photos.map(function(p, i){ return '<div><div class="ph"><img src="'+p.blobUrl+'" alt=""><span>صورة '+(i+1)+'</span></div>'
+      + '<button class="btn ghost" style="margin-top:6px;width:100%;padding:5px 6px;font-size:13px" data-phch="'+i+'">🔄 تغيير</button>' + shotDel('data-phrm', i) + '</div>'; }).join('');
+    [].forEach.call($('daPh').querySelectorAll('[data-phch]'), function(b){ b.onclick = function(){ var p = F.photos[+b.getAttribute('data-phch')]; addShot(!!p.scan, p); }; });
+    [].forEach.call($('daPh').querySelectorAll('[data-phrm]'), function(b){ b.onclick = function(){
+      if(!askDel()) return;
+      var p = F.photos.splice(+b.getAttribute('data-phrm'), 1)[0];
+      if(p.scan) clearScan(p);
+      if($('daScan')) $('daScan').textContent = F.photos.length ? 'حُذفت الصورة.' : 'حُذفت الصورة. صوّر الفاتورة من جديد.';
+      drawPh(); }; });
   }
-  function addShot(scan){
+  /* حذف صورة الباركود أو تغييرها يمسح ما عُبّئ منها تلقائياً، ويبقى ما عدّله السائق بيده */
+  function clearScan(p){
+    if(!p.qr || F.qr !== p.qr) return;
+    F.qr = ''; F.invoice_at = ''; F.entry_mode = 'manual';
+    Object.keys(p.auto||{}).forEach(function(id){ if($(id) && $(id).value === p.auto[id]) $(id).value = id === 'daDate' ? todayISO() : ''; });
+  }
+  /* old: الصورة التي تحلّ الجديدة محلها، وبدونها تُضاف صورة */
+  function addShot(scan, old){
     return pickPhoto(false).then(function(fs){
       if(!fs.length) return;
       var f = fs[0];
       if(scan) $('daScan').innerHTML = 'جارٍ قراءة الباركود…';
       var read = scan ? readBarcode(f).catch(function(){ return ''; }) : Promise.resolve('');
       return Promise.all([compressImage(f), read]).then(function(x){
-        F.photos.push({kind:'invoice', blob:x[0], blobUrl:URL.createObjectURL(x[0])}); drawPh();
-        if(!scan) { if($('daScan')) $('daScan').textContent = '✓ أُرفقت الصورة'; return; }
+        var np = {kind:'invoice', blob:x[0], blobUrl:URL.createObjectURL(x[0]), scan:!!scan}, at = old ? F.photos.indexOf(old) : -1;
+        if(at >= 0){ F.photos[at] = np; if(old.scan) clearScan(old); } else F.photos.push(np);
+        drawPh();
+        if(!scan) { if($('daScan')) $('daScan').textContent = old ? '✓ تغيّرت الصورة' : '✓ أُرفقت الصورة'; return; }
         var raw = x[1];
         if(!raw){ $('daScan').innerHTML = '<span style="color:var(--amber)">لم يُقرأ الباركود. أُرفقت الصورة، صوّر مرة أخرى أقرب للرمز أو عبّئ البيانات يدوياً.</span>'; F.entry_mode = 'manual'; return; }
-        F.qr = raw; F.entry_mode = 'scan';
+        F.qr = raw; F.entry_mode = 'scan'; np.qr = raw; np.auto = {};
+        function auto(ids){ ids.forEach(function(id){ np.auto[id] = $(id).value; }); }
         var z = parseZatca(raw);
         if(z){
           $('daVendor').value = z.vendor; $('daVat').value = z.vat_no; $('daAmt').value = z.total; $('daVatAmt').value = z.vat_amount;
-          if(z.invoice_at && !isNaN(new Date(z.invoice_at))){ F.invoice_at = new Date(z.invoice_at).toISOString(); $('daDate').value = z.invoice_at.slice(0,10); }
+          if(z.invoice_at && !isNaN(new Date(z.invoice_at))){ F.invoice_at = new Date(z.invoice_at).toISOString(); $('daDate').value = z.invoice_at.slice(0,10); auto(['daDate']); }
+          auto(['daVendor','daVat','daAmt','daVatAmt']);
           $('daScan').innerHTML = '<span style="color:var(--ok)">✓ قُرئت الفاتورة: '+esc(z.vendor)+' — '+esc(z.total)+' ريال. تأكد من البيان ورقم الفاتورة.</span>';
         } else {
-          if(/^\d{3,}$/.test(raw) && !$('daInv').value) $('daInv').value = raw;
+          if(/^\d{3,}$/.test(raw) && !$('daInv').value){ $('daInv').value = raw; auto(['daInv']); }
           $('daScan').innerHTML = '<span style="color:var(--ok)">✓ قُرئ الباركود: <span class="mono">'+esc(raw.slice(0,60))+'</span></span> — أكمل المبلغ والبيان.';
         }
       });
