@@ -3013,11 +3013,16 @@ function viewAcct(V, args){
     var months = st.months.slice(); if(months.indexOf(todayISO().slice(0,7)) < 0) months.unshift(todayISO().slice(0,7));
     var run = +st.opening, sumD = 0, sumC = 0, isAcc = ME.role !== 'driver';
     DA_ENT = {};
-    var rows = st.entries.map(function(e){
+    /* المشاوير المدفوعة لا تظهر للسائق: مجموعها في سطر واحد حتى يبقى الرصيد صحيحاً */
+    var hidden = isAcc ? [] : st.entries.filter(function(e){ return e.paid; });
+    var hiddenSum = hidden.reduce(function(a, e){ return a + (+e.credit); }, 0);
+    run += hiddenSum; sumC += hiddenSum;
+    var paidRow = hidden.length ? '<tr><td></td><td><b>مشاوير مدفوعة ('+hidden.length+')</b></td><td></td><td class="mono">'+money(hiddenSum)+'</td><td class="mono">'+money(run)+'</td></tr>' : '';
+    var rows = st.entries.filter(function(e){ return hidden.indexOf(e) < 0; }).map(function(e){
       DA_ENT[e.id] = Object.assign({driver_id: st.driver.id, back: location.hash}, e);
       var counts = e.status === 'approved';
       if(counts){ run += (+e.credit) - (+e.debit); sumD += +e.debit; sumC += +e.credit; }
-      var st2 = e.status !== 'approved' ? ' <span class="tag '+(e.status==='pending'?'s1':'s7')+'">'+esc(daStatusText(e))+'</span>' : '';
+      var st2 = e.status !== 'approved' ? ' <span class="tag '+(e.status==='pending'?'s1':'s7')+'">'+esc(daStatusText(e))+'</span>' : (e.paid ? ' <span class="tag s2" title="غطّته الدفعات، ولا يظهر للسائق">مدفوع</span>' : '');
       return '<tr style="'+(e.status==='rejected'?'opacity:.5;text-decoration:line-through':'')+'"><td class="mono">'+esc(e.entry_date.slice(5))+'</td>'
         + '<td><span class="tag">'+esc(DA_KIND[e.kind])+'</span> '+esc(daDesc(e))+st2
         + daBearLine(e) + (e.review_note ? '<div class="s muted">'+esc(e.review_note)+'</div>' : '') + (e.needs_review && isAcc ? '<div class="s" style="color:var(--amber)">'+esc(e.notes||'يحتاج تدقيق')+'</div>' : '')
@@ -3049,7 +3054,7 @@ function viewAcct(V, args){
       + '<select id="daM" style="border:1px solid var(--line);border-radius:9px;padding:8px">'+months.map(function(m){ return '<option value="'+m+'"'+(m===st.month?' selected':'')+'>'+monthName(m)+'</option>'; }).join('')+'<option value=""'+(st.month===''?' selected':'')+'>كل الحركات</option></select></div>'
       + '<div style="overflow-x:auto"><table class="t"><tr><th>التاريخ</th><th>البيان</th><th>مدين (عليه)</th><th>دائن (له)</th><th>الرصيد</th></tr>'
       + (st.month ? '<tr><td></td><td><b>رصيد مرحّل</b></td><td></td><td></td><td class="mono"><b>'+money(st.opening)+'</b></td></tr>' : '')
-      + (rows || '<tr><td colspan="5" class="muted">لا توجد حركات في هذا الشهر</td></tr>')
+      + paidRow + (rows || (paidRow ? '' : '<tr><td colspan="5" class="muted">لا توجد حركات في هذا الشهر</td></tr>'))
       + '<tr><td></td><td><b>الإجمالي</b></td><td class="mono"><b>'+money(sumD)+'</b></td><td class="mono"><b>'+money(sumC)+'</b></td><td class="mono"><b>'+money(run)+'</b></td></tr></table></div>'
       + '<p class="muted" style="margin-top:8px">الرصيد الموجب مستحق للسائق، والسالب عليه.</p></div>';
     $('daM').onchange = function(){ go(base + '?m=' + this.value); };
