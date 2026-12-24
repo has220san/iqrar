@@ -1260,7 +1260,9 @@ async function saveAll() {
     let savedId = editingId;
     if (editingId) {
       showToast('☁️ جارٍ تحديث الإقرار...');
-      await sbRequest('PATCH', TABLE + '?id=eq.' + editingId, record);
+      // التعديل لا ينقل الإقرار من حساب من حرّره أول مرة
+      const { user_id, user_name, ...changes } = record;
+      await sbRequest('PATCH', TABLE + '?id=eq.' + editingId, changes);
       showToast('✅ تم تحديث الإقرار!');
     } else {
       showToast('☁️ جارٍ حفظ الإقرار...');
@@ -1335,7 +1337,9 @@ async function openArchive() {
   list.innerHTML = '<div style="text-align:center;padding:40px;color:#6b7a8d;">جارٍ التحميل...</div>';
   try {
     archiveCache = await sbRequest('GET', TABLE + '?order=created_at.desc');
-    applyScopeAndRender();
+    // من لم يحفظ إقراراً بحسابه بعد يرى أرشيف المؤسسة كاملاً بدل قائمة فارغة
+    if (archiveScope === 'mine' && archiveCache.length && !archiveCache.some(isMine)) setArchiveScope('all');
+    else applyScopeAndRender();
   } catch(e) {
     console.error(e);
     list.innerHTML = '<div style="text-align:center;padding:40px;color:#c0392b;">تعذّر تحميل الأرشيف</div>';
@@ -1387,7 +1391,8 @@ function closeArchive() {
 function renderArchive(rows) {
   const list = document.getElementById('archiveList');
   if (!rows || rows.length === 0) {
-    list.innerHTML = '<div style="text-align:center;padding:40px;color:#6b7a8d;">لا توجد إقرارات</div>';
+    list.innerHTML = '<div style="text-align:center;padding:40px;color:#6b7a8d;">' +
+      (archiveCache.length ? 'لا توجد إقرارات في هذا التبويب أو البحث. اضغط «الكل» لعرض كل الأرشيف.' : 'لا توجد إقرارات محفوظة') + '</div>';
     return;
   }
   list.innerHTML = rows.map(row => {
