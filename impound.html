@@ -316,6 +316,8 @@ function fmtDT(d){ if(!d) return '—'; var x=new Date(d); return x.toLocaleStri
 function days(d){ if(!d) return ''; return Math.max(0, Math.floor((Date.now()-new Date(d))/864e5)); }
 function uuid(){ return (crypto.randomUUID ? crypto.randomUUID() : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g,function(c){var r=Math.random()*16|0;return (c=='x'?r:(r&3|8)).toString(16);})); }
 function can(){ for(var i=0;i<arguments.length;i++) if(ME.role===arguments[i]) return true; return ME.role==='manager'; }
+/* الحساب المالي للشخص لا للوظيفة: السائق، أو من دوره الثاني سائق (مثل سائق + موظف ذهبان)، يفتح حسابه نفسه في الوضعين */
+function ownAcct(){ return ME.role === 'driver' || (ME.alt_role === 'driver' && !can('accountant')); }
 function statusTag(s){ return '<span class="tag s'+s+'">'+esc(STATUS[s]||s)+'</span>'; }
 function isNetErr(e){ return e && (e.net || e.name==='TypeError' || e.name==='AbortError'); }
 /* طلب بمهلة: إن علِق الاتصال (شبكة ضعيفة) يُلغى بعد المهلة ويُعامل كانقطاع، فتبقى العملية محفوظة وتُعاد لاحقاً بدل أن يعلق الزر والطابور */
@@ -653,11 +655,12 @@ function tabs(){
   if(can('accountant')) t.push(['#quotes','عروض الأسعار']);
   if(can('accountant','data_entry')) t.push(['#reports','التقارير']);
   if(can()) t.push(['#staff','الموظفون']);
+  if(ownAcct()) t.push(['#acct','حسابي']);  // صاحب الوظيفتين: حسابه المالي نفسه في الوضعين
   t.push(['#my','سنداتي']);  // كل موظف: أوامر الصرف التي صدرت له
   var cur = (location.hash||homeHash()).split('/')[0].split('?')[0];
   if(cur==='#dash') cur = homeHash();
   if(cur==='#vnew' || cur==='#vch') cur = '#vouchers';
-  if(cur==='#daEdit' || cur==='#acct') cur = '#accounts';
+  if(cur==='#daEdit' || cur==='#acct' || cur==='#daNew') cur = ownAcct() ? '#acct' : '#accounts';
   if(cur==='#quote' || cur==='#qedit') cur = '#quotes';
   if(cur==='#invEdit') cur = '#cashier';
   if(cur==='#myv') cur = '#my';
@@ -2778,14 +2781,14 @@ function maintAct(id, action){
 
 /* كشف حساب سائق: السائق يرى حسابه فقط (الخادم يفرض ذلك) */
 function viewAcct(V, args){
-  var did = ME.role === 'driver' ? null : (parseInt(args[0]) || null);
-  if(ME.role !== 'driver' && !did){ go('#accounts'); return; }
+  var did = ownAcct() ? null : (parseInt(args[0]) || null);
+  if(!ownAcct() && !did){ go('#accounts'); return; }
   var a = hashArgs(), ym = a.m != null ? a.m : todayISO().slice(0,7);
   V.innerHTML = '<div class="center muted">جارٍ التحميل…</div>';
   rpc('imp_da_statement', {p_driver: did, p_month: ym}).then(function(st){
     var base = '#acct' + (did ? '/' + did : '');
     var months = st.months.slice(); if(months.indexOf(todayISO().slice(0,7)) < 0) months.unshift(todayISO().slice(0,7));
-    var run = +st.opening, sumD = 0, sumC = 0, isAcc = ME.role !== 'driver';
+    var run = +st.opening, sumD = 0, sumC = 0, isAcc = !ownAcct();
     DA_ENT = {};
     var rows = st.entries.map(function(e){
       DA_ENT[e.id] = Object.assign({driver_id: st.driver.id, back: location.hash}, e);
@@ -2959,10 +2962,10 @@ function viewDriverLookup(V){
 
 /* ===== تسجيل قيد: مشوار، فاتورة (بالباركود أو يدوية)، دفعة، خصم، تسوية ===== */
 function viewDaNew(V, args){
-  var mode = (args[0] || 'trip').split('?')[0], did = ME.role === 'driver' ? null : (parseInt(args[1]) || null);
+  var mode = (args[0] || 'trip').split('?')[0], did = ownAcct() ? null : (parseInt(args[1]) || null);
   var kind = mode === 'scan' ? 'expense' : mode;
-  if(ME.role === 'driver' && ['trip','expense','scan'].indexOf(mode) < 0){ go('#acct'); return; }
-  if(ME.role !== 'driver' && !did){ go('#accounts'); return; }
+  if(ownAcct() && ['trip','expense','scan'].indexOf(mode) < 0){ go('#acct'); return; }
+  if(!ownAcct() && !did){ go('#accounts'); return; }
   var back = '#acct' + (did ? '/' + did : '');
   var F = {photos:[], qr:'', entry_mode: mode === 'scan' ? 'scan' : 'manual'};
   var title = {trip:'تسجيل مشوار', expense: mode==='scan' ? 'فاتورة بالباركود' : 'فاتورة يدوية', payment:'دفعة للسائق', deduction:'خصم من السائق', adjust:'تسوية أو رصيد افتتاحي'}[kind] || 'قيد جديد';
@@ -2971,7 +2974,7 @@ function viewDaNew(V, args){
   if(kind === 'expense'){
     h += '<div class="card" style="background:var(--wash)"><div class="row"><button class="btn '+(mode==='scan'?'amber':'ghost')+'" id="daShot">📷 '+(mode==='scan'?'صوّر الفاتورة (يقرأ الباركود)':'صوّر الفاتورة')+'</button>'
       + '<button class="btn ghost" id="daMore">+ صورة أخرى</button></div><div id="daScan" class="muted" style="margin-top:8px">'
-      + (mode==='scan' ? 'صوّر الفاتورة بحيث يظهر رمز الباركود (QR) واضحاً، فتُعبّأ البيانات تلقائياً.' : 'صورة الفاتورة مطلوبة'+(ME.role==='driver'?'':' (اختيارية للمحاسب)')+'.') + '</div><div id="daPh" class="photos" style="margin-top:8px"></div></div>'
+      + (mode==='scan' ? 'صوّر الفاتورة بحيث يظهر رمز الباركود (QR) واضحاً، فتُعبّأ البيانات تلقائياً.' : 'صورة الفاتورة مطلوبة'+(ownAcct()?'':' (اختيارية للمحاسب)')+'.') + '</div><div id="daPh" class="photos" style="margin-top:8px"></div></div>'
       + '<div class="field"><label for="daDesc">البيان</label><input id="daDesc" list="daCats" placeholder="مثلاً: ديزل"><datalist id="daCats">'+DA_CATS.map(function(c){ return '<option value="'+c+'">'; }).join('')+'</datalist></div>'
       + '<div class="grid2">' + fld('daVendor','اسم المحل / المورد','') + fld('daVat','الرقم الضريبي للمورد','class="mono" inputmode="numeric"')
       + fld('daInv','رقم الفاتورة','class="mono"') + fld('daDate','تاريخ الفاتورة','type="date" value="'+todayISO()+'"')
@@ -2979,7 +2982,7 @@ function viewDaNew(V, args){
   } else if(kind === 'trip'){
     h += '<div class="grid2">' + fld('daDate','التاريخ','type="date" value="'+todayISO()+'"') + fld('daPlate','رقم لوحة المركبة المنقولة','placeholder="مثل: ر و ا 4071" value="'+esc(hashArgs().plate||'')+'"')
       + fld('daFrom','من','placeholder="مثلاً: ذهبان"') + fld('daTo','إلى','placeholder="مثلاً: الخمرة"')
-      + fld('daAmt','الأجرة المطلوبة'+(ME.role==='driver'?' (اختيارية للمركبة التي خرجت)':''),'class="mono" inputmode="decimal"', ME.role==='driver' ? 'يراجعها المحاسب ويعتمد المبلغ النهائي. إذا كانت المركبة قد خرجت يمكنك تركها فارغة، والمحاسب يحددها.' : '') + '</div>'
+      + fld('daAmt','الأجرة المطلوبة'+(ownAcct()?' (اختيارية للمركبة التي خرجت)':''),'class="mono" inputmode="decimal"', ownAcct() ? 'يراجعها المحاسب ويعتمد المبلغ النهائي. إذا كانت المركبة قد خرجت يمكنك تركها فارغة، والمحاسب يحددها.' : '') + '</div>'
       + '<div class="field"><label for="daDesc">وصف (نوع المركبة أو المشوار)</label><input id="daDesc" placeholder="مثلاً: كامري"></div>'
       + '<button class="btn ghost" id="daMore">📷 صورة (اختيارية)</button><div id="daPh" class="photos" style="margin-top:8px"></div>';
   } else {
@@ -3026,10 +3029,10 @@ function viewDaNew(V, args){
   $('daSave').onclick = function(){
     var amt = parseFloat(String($('daAmt').value).replace(/[^\d.\-]/g,''));
     var msg = '';
-    var noAmt = kind === 'trip' && ME.role === 'driver' && !$('daAmt').value.trim();
+    var noAmt = kind === 'trip' && ownAcct() && !$('daAmt').value.trim();
     if(noAmt && !$('daPlate').value.trim()) msg = 'اكتب رقم اللوحة، أو اكتب الأجرة';
     else if(!noAmt && !(amt > 0) && !(kind === 'adjust' && amt)) msg = 'اكتب المبلغ';
-    else if(kind === 'expense' && ME.role === 'driver' && !F.photos.length) msg = 'صوّر الفاتورة أولاً';
+    else if(kind === 'expense' && ownAcct() && !F.photos.length) msg = 'صوّر الفاتورة أولاً';
     else if(kind === 'expense' && !$('daDesc').value.trim() && !$('daVendor').value.trim()) msg = 'اكتب البيان (مثلاً: ديزل)';
     else if(kind === 'trip' && !$('daPlate').value.trim() && !$('daDesc').value.trim()) msg = 'اكتب رقم اللوحة أو وصف المشوار';
     if(msg){ $('daMsg').innerHTML = '<div class="msg err">'+esc(msg)+'</div>'; window.scrollTo(0,0); return; }
@@ -3045,7 +3048,7 @@ function viewDaNew(V, args){
     $('daSave').disabled = true;
     submitOp(it, function(res, queued){
       var mt = kind === 'expense' && isMaintText(data.description + ' ' + (data.vendor||''));
-      toast(queued ? 'حُفظ على الجهاز وسيُرسل عند عودة الاتصال' : (ME.role === 'driver' ? (mt ? '✓ أُرسلت فاتورة الصيانة للاعتماد الأولي ثم أمين الصندوق' : '✓ أُرسل للمحاسب للمراجعة') : '✓ سُجّل القيد'), mt ? 4000 : 2600);
+      toast(queued ? 'حُفظ على الجهاز وسيُرسل عند عودة الاتصال' : (ownAcct() ? (mt ? '✓ أُرسلت فاتورة الصيانة للاعتماد الأولي ثم أمين الصندوق' : '✓ أُرسل للمحاسب للمراجعة') : '✓ سُجّل القيد'), mt ? 4000 : 2600);
       go(back);
     }).catch(function(e){ $('daSave').disabled = false; $('daMsg').innerHTML = '<div class="msg err">'+esc(e.message)+'</div>'; window.scrollTo(0,0); });
   };
@@ -3328,7 +3331,7 @@ function viewVoucherNew(V, p){
     rpc('imp_staff_pick').then(function(list){
       var cur = $('vStaff').value;
       $('vStaff').innerHTML = '<option value="">— اختر الموظف —</option>' + list.map(function(x){
-        return '<option value="'+esc(x.username)+'">'+esc(x.name)+' — '+esc(ROLE_NAMES[x.role]||x.role)+'</option>'; }).join('')
+        return '<option value="'+esc(x.username)+'">'+esc(x.name)+(x.dual ? '' : ' — '+esc(ROLE_NAMES[x.role]||x.role))+'</option>'; }).join('')
         + '<option value="'+VMANUAL+'">✎ إدخال يدوي (اسم غير موجود في القائمة)</option>';
       $('vStaff').value = cur; syncPay();
     }).catch(function(e){ toast(e.message, 4000); });
