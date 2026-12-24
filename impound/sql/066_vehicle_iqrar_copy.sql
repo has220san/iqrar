@@ -39,20 +39,24 @@ language sql immutable set search_path = public as $$
 $$;
 create index if not exists imp_vehicles_iqrar_plate on public.imp_vehicles(public.imp_iqrar_plate_key(plate));
 
--- ملف المركبة المطابق للإقرار
+-- ملف المركبة المطابق للإقرار (بحثان عبر الفهارس، وليس فحص جدول المركبات كاملاً لكل إقرار)
 create or replace function public.imp_iqrar_match(p_data jsonb) returns bigint
-language sql stable security definer set search_path = public as $$
-  with k as (select imp_iqrar_plate_key(p_data->>'car_plate') pk, imp_iqrar_vin_key(p_data->>'car_vin') vk,
-                    coalesce(nullif(p_data->>'created_at','')::timestamptz, now()) at)
-  select v.id from imp_vehicles v, k
-  where (k.vk <> '' and v.vin = k.vk) or (k.pk <> '' and imp_iqrar_plate_key(v.plate) = k.pk)
-  order by (k.vk <> '' and v.vin = k.vk) desc,
-           (k.pk <> '' and imp_iqrar_plate_key(v.plate) = k.pk) desc,
+language plpgsql stable security definer set search_path = public as $$
+declare pk text := imp_iqrar_plate_key(p_data->>'car_plate'); vk text := imp_iqrar_vin_key(p_data->>'car_vin');
+        at timestamptz := coalesce(nullif(p_data->>'created_at','')::timestamptz, now()); ids bigint[] := '{}'; res bigint;
+begin
+  if vk <> '' then ids := array(select id from imp_vehicles where vin = vk); end if;
+  if pk <> '' then ids := ids || array(select id from imp_vehicles where imp_iqrar_plate_key(plate) = pk); end if;
+  if cardinality(ids) = 0 then return null; end if;
+  select v.id into res from imp_vehicles v where v.id = any(ids)
+  order by (vk <> '' and v.vin = vk) desc,
+           (pk <> '' and imp_iqrar_plate_key(v.plate) = pk) desc,
            -- الدخول السابق للإقرار أولاً وأحدثه، ثم أقرب دخول بعده، ثم ما ليس له تاريخ
-           case when v.entry_at is null then 2 when v.entry_at <= k.at + interval '1 day' then 0 else 1 end,
-           abs(extract(epoch from (k.at - v.entry_at))), v.id desc
-  limit 1
-$$;
+           case when v.entry_at is null then 2 when v.entry_at <= at + interval '1 day' then 0 else 1 end,
+           abs(extract(epoch from (at - v.entry_at))), v.id desc
+  limit 1;
+  return res;
+end $$;
 
 -- حفظ النسخة أو تحديثها. يعيد رقم ملف المركبة أو null إن لم توجد مطابقة
 create or replace function public.imp_iqrar_capture(p_data jsonb) returns bigint
