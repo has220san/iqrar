@@ -659,7 +659,7 @@ function tabs(){
   if(cur==='#vnew' || cur==='#vch') cur = '#vouchers';
   if(cur==='#daEdit' || cur==='#acct') cur = '#accounts';
   if(cur==='#quote' || cur==='#qedit') cur = '#quotes';
-  if(cur==='#invEdit') cur = '#cashier';
+  if(cur==='#invEdit' || cur==='#salary') cur = '#cashier';
   if(cur==='#myv') cur = '#my';
   if(cur==='#iedit') cur = '#new';
   $('tabs').innerHTML = t.map(function(x){ return '<a href="'+x[0]+'" class="'+(x[0]===cur?'on':'')+'" id="tab_'+x[0].slice(1)+'">'+x[1]+'</a>'; }).join('');
@@ -684,7 +684,7 @@ function route(){
   var V = $('view'); window.scrollTo(0,0);
   var r = {'#dash':viewDash,'#new':viewIntake,'#incoming':viewIncoming,'#review':viewReview,'#list':viewList,
            '#v':viewVehicle,'#drivers':viewDrivers,'#staff':viewStaff,'#outbox':viewOutbox,
-           '#release':viewReleaseQueue,'#cashier':viewCashier,'#print':viewPrint,'#waiver':viewWaiver,'#iqrar':viewIqrar,'#gate':viewGate,
+           '#release':viewReleaseQueue,'#cashier':viewCashier,'#salary':viewSalary,'#print':viewPrint,'#waiver':viewWaiver,'#iqrar':viewIqrar,'#gate':viewGate,
            '#accounts':viewAccounts,'#acct':viewAcct,'#maint':viewMaint,'#daNew':viewDaNew,'#dq':viewDriverLookup,
            '#vouchers':viewVouchers,'#vnew':viewVoucherNew,'#vch':viewVoucher,'#reports':viewReports,'#daEdit':viewDaEdit,
            '#invEdit':viewInvoiceEdit,'#iedit':viewIntakeEdit,'#my':viewMyVouchers,'#myv':viewMyVoucher,'#quotes':viewQuotes,'#quote':viewQuote,'#qedit':viewQuoteEdit}[p[0].split('?')[0]] || viewDash;
@@ -1175,7 +1175,7 @@ function kv(k, val, mono){ return (val === null || val === undefined || val === 
 function auditLabel(a){ return {intake:'تسجيل دخول',intake_driver:'تسجيل دخول من السائق',intake_edit:'تعديل التسجيل / الصور',guard_check:'مطابقة الحارس وتصوير مكانها في الحوش',review:'مراجعة وحفظ',edit:'تعديل',belongings:'صور مقتنيات',transfer_send:'إرسال للنقل',transfer_receive:'استلام بعد النقل',
   release_request:'إرسال المبلغ للصندوق',release_cancel:'إلغاء طلب أمر الخروج',payment:'سداد في الصندوق',exit_order:'أمر خروج',gate_exit:'خروج من البوابة',exit_prep:'تجهيز الحارس للمركبة',exit_waiver:'موافقة العميل على إقرار الاستلام',exit_void:'إلغاء أمر الخروج',exit_direct_invoice:'أمر خروج مباشر من فاتورة',exit_no_invoice:'أمر خروج بدون فاتورة',exit_pre_system:'تسجيل خروج قبل النظام (أمر خروج سابق)',release_void:'إلغاء الطلب والفاتورة',
   handover_upload:'رفع نموذج تسليم المركبة',iqrar_copy:'حفظ نسخة إقرار التنازل',location_edit:'تعديل موقع المركبة',vehicle_delete:'حذف ملف المركبة',handover_override:'اعتماد المدير لنموذج التسليم',handover_change:'تغيير نموذج تسليم المركبة',
-  voucher_payment:'أمر صرف',voucher_receipt:'سند قبض',voucher_pay:'تنفيذ الصرف',voucher_cancel:'إلغاء سند',voucher_notes:'تعديل الملاحظات',voucher_staff_sign:'توقيع الموظف',voucher_party_sign:'توقيع الطرف الآخر'}[a] || a; }
+  voucher_payment:'أمر صرف',voucher_receipt:'سند قبض',voucher_pay:'تنفيذ الصرف',voucher_cancel:'إلغاء سند',voucher_notes:'تعديل الملاحظات',voucher_staff_sign:'توقيع الموظف',voucher_party_sign:'توقيع الطرف الآخر',salary_month:'تغيير شهر الراتب'}[a] || a; }
 var AUDIT_F = {impound_no:'رقم الإيواء',plate:'اللوحة',vin:'رقم الهيكل',make_model:'النوع',model_year:'الموديل',color:'اللون',vehicle_class:'التصنيف',
   officer_name:'الضابط',source_place:'من أين أتت',case_no:'رقم القضية',notes:'ملاحظات',plates_count:'عدد اللوحات',impound_reason:'سبب الحجز',branch:'الفرع',
   department:'القسم',center:'المركز',has_key:'مفتاح',has_recorder:'مسجل'};
@@ -1205,6 +1205,7 @@ function auditText(a){
   if(/^voucher_(payment|receipt)$/.test(a.action)) return (a.action==='voucher_payment'?'ص-':'ق-')+String(a.changes.no).padStart(5,'0')+' · '+vMoney(a.changes.amount)+' ريال · '+a.changes.party;
   if(a.action==='voucher_pay') return VMETHOD[a.changes.method] + (a.changes.reference ? ' · ' + a.changes.reference : '');
   if(a.action==='voucher_cancel') return a.changes.reason;
+  if(a.action==='salary_month') return monthName(a.changes.old) + ' ← ' + monthName(a.changes.new);
   if(a.action==='voucher_notes') return (a.changes.notes[0]||'—') + ' ← ' + (a.changes.notes[1]||'—');
   if(a.action==='voucher_party_sign') return a.changes.own_account ? 'من حسابه في النظام' : a.changes.on_device ? 'على جهاز المؤسسة' : 'برابط الواتس';
   return '';
@@ -2135,7 +2136,8 @@ function viewCashier(V, p){
       var r = sel && q.waiting.filter(function(x){ return x.id===sel; })[0];
       if(sel && !r){ go('#cashier'); return; }
       if(r){ V.innerHTML = payForm(r); bindPay(r); return; }
-      V.innerHTML = '<div class="card"><h2>بانتظار السداد ('+q.waiting.length+')</h2><p class="muted" style="margin-bottom:8px">المبلغ وطريقة الدفع يحددهما الاستقبال بالاتفاق مع العميل. اضغط على الطلب للقبض وإصدار الفاتورة.</p>'
+      V.innerHTML = '<div class="stats"><a class="stat" href="#salary" style="display:flex;align-items:center;gap:12px"><span style="font-size:32px;line-height:1">💵</span><span><b style="font-size:17px">الرواتب</b><span class="l" style="display:block">الشهور والموظفون وما استلمه كل موظف</span></span></a></div>'
+        + '<div class="card"><h2>بانتظار السداد ('+q.waiting.length+')</h2><p class="muted" style="margin-bottom:8px">المبلغ وطريقة الدفع يحددهما الاستقبال بالاتفاق مع العميل. اضغط على الطلب للقبض وإصدار الفاتورة.</p>'
         + relList(q.waiting, 'لا يوجد عملاء بانتظار السداد', function(x){ return '#cashier/'+x.id; }) + '</div>'
         + '<div class="card"><div class="row"><h2 class="grow">سُدّد اليوم ('+q.done.length+')</h2><div>المجموع: <b class="mono">'+money(q.total_today)+'</b> ر.س</div></div>'
         + relList(q.done, 'لا يوجد', function(x){ return x.invoice_no ? '#print/'+x.vehicle_id+'/'+x.id+'/inv' : '#v/'+x.vehicle_id; }) + '</div>'
@@ -2147,6 +2149,107 @@ function viewCashier(V, p){
   load().catch(function(e){ fail(V,e); });
   if(!sel) autoRefresh(function(){ load().catch(function(){}); });
 }
+/* ---- الرواتب (من الصندوق): الشهور ← الموظفون ← دفعات الموظف. كل دفعة أمر صرف بتصنيف «رواتب» ---- */
+var MONTHS_AR = ['يناير','فبراير','مارس','أبريل','مايو','يونيو','يوليو','أغسطس','سبتمبر','أكتوبر','نوفمبر','ديسمبر'];
+function monthOk(m){ return /^\d{4}-(0[1-9]|1[0-2])$/.test(m||''); }
+function monthName(m){ return MONTHS_AR[+m.slice(5)-1] + ' ' + m.slice(0,4); }
+function salErr(e){ return /Could not find the function|PGRST202/.test(e.message||'') ? new Error('صفحة الرواتب تحتاج تنفيذ الملف 073_salaries.sql في Supabase أولاً') : e; }
+function viewSalary(V, p){
+  if(!can('accountant')) return fail(V, new Error('ليست لديك صلاحية على الرواتب'));
+  var m = p[0] || '', key = '';
+  try{ key = decodeURIComponent(p[1] || ''); }catch(e){}
+  V.innerHTML = '<div class="center muted">جارٍ التحميل…</div>';
+  if(!monthOk(m)) return salaryMonths(V);
+  rpc('imp_salary_month', {p_month:m}).then(function(r){ if(key) salaryPerson(V, r, key); else salaryStaff(V, r); })
+    .catch(function(e){ fail(V, salErr(e)); });
+}
+function salaryMonths(V){
+  rpc('imp_salary_months').then(function(list){
+    V.innerHTML = '<div class="card"><a href="#cashier" class="muted">→ رجوع للصندوق</a><h2 style="margin:6px 0 4px">💵 الرواتب</h2>'
+      + '<p class="muted" style="margin-bottom:8px">اختر الشهر لعرض الموظفين وما استلمه كل موظف.</p>'
+      + '<ul class="list">' + list.map(function(x){
+          return '<li data-m="'+x.month+'"><div class="grow"><div class="t">'+monthName(x.month)+'</div><div class="s">'
+            + (x.count ? 'استلم '+x.people+' من الموظفين · عدد الدفعات '+x.count : 'لم يُصرف شيء')
+            + (Number(x.pending) ? ' · بانتظار الصرف '+money(x.pending)+' ر.س' : '')+'</div></div>'
+            + '<div style="text-align:left"><b class="mono" style="font-size:17px">'+money(x.total)+'</b><div class="s">إجمالي المستلم</div></div></li>'; }).join('') + '</ul>'
+      + '<div class="row" style="margin-top:12px"><div class="field" style="margin:0"><label>شهر آخر</label><input type="month" id="salM"></div><button class="btn ghost" id="salGo" style="align-self:flex-end">فتح</button></div></div>';
+    Array.prototype.forEach.call(V.querySelectorAll('li[data-m]'), function(li){ li.onclick = function(){ go('#salary/'+li.getAttribute('data-m')); }; });
+    $('salGo').onclick = function(){ var m = $('salM').value.trim(); if(monthOk(m)) go('#salary/'+m); else toast('اختر الشهر (مثال 2026-11)'); };
+  }).catch(function(e){ fail(V, salErr(e)); });
+}
+function salaryStaff(V, r){
+  function li(x){
+    return '<li data-k="'+esc(x.key)+'"><div class="grow"><div class="t">'+esc(x.name)+(x.active ? '' : ' <span class="tag">موقوف</span>')+'</div><div class="s">'
+      + esc(x.manual ? 'اسم مكتوب يدوياً' : (ROLE_NAMES[x.role]||x.role)) + (x.payments.length ? ' · عدد الدفعات '+x.payments.length : ' · لم يستلم')
+      + (Number(x.pending) ? ' · بانتظار الصرف '+money(x.pending)+' ر.س' : '')+'</div></div>'
+      + '<b class="mono" style="font-size:17px'+(Number(x.total) ? '' : ';color:var(--muted)')+'">'+money(x.total)+'</b></li>';
+  }
+  // السائقون أجرتهم في حساباتهم: من لم يُصرف له راتب منهم يبقى في قائمة مطوية
+  var got = r.staff.filter(function(x){ return x.payments.length; }),
+      none = r.staff.filter(function(x){ return !x.payments.length && x.role !== 'driver'; }),
+      drv = r.staff.filter(function(x){ return !x.payments.length && x.role === 'driver'; });
+  V.innerHTML = '<div class="card"><a href="#salary" class="muted">→ رجوع للشهور</a><h2 style="margin:6px 0 10px">رواتب شهر '+monthName(r.month)+'</h2>'
+    + '<div class="stats" style="margin-bottom:6px"><div class="stat total" style="cursor:default"><div class="n mono">'+money(r.total)+'</div><div class="l">إجمالي المستلم (ر.س)</div></div>'
+    + '<div class="stat" style="cursor:default"><div class="n mono">'+r.people+'</div><div class="l">موظفون استلموا</div></div>'
+    + (Number(r.pending) ? '<div class="stat warn" style="cursor:default"><div class="n mono">'+money(r.pending)+'</div><div class="l">أوامر بانتظار الصرف</div></div>' : '') + '</div>'
+    + '<p class="muted">اضغط على الموظف لعرض دفعاته أو صرف دفعة جديدة.</p>'
+    + '<ul class="list">' + got.concat(none).map(li).join('') + '</ul>'
+    + (drv.length ? '<details><summary>السائقون ('+drv.length+')</summary><ul class="list">' + drv.map(li).join('') + '</ul></details>' : '')
+    + '<div class="row" style="margin-top:12px"><div class="field grow" style="margin:0"><label>شخص غير موجود في القائمة</label><input id="salN" placeholder="اكتب الاسم"></div><button class="btn ghost" id="salAdd" style="align-self:flex-end">+ صرف له</button></div></div>';
+  function open(k){ go('#salary/'+r.month+'/'+encodeURIComponent(k)); }
+  Array.prototype.forEach.call(V.querySelectorAll('li[data-k]'), function(el){ el.onclick = function(){ open(el.getAttribute('data-k')); }; });
+  $('salAdd').onclick = function(){
+    var n = $('salN').value.trim(); if(!n){ toast('اكتب الاسم'); return; }
+    var same = r.staff.filter(function(x){ return x.name.trim().toLowerCase() === n.toLowerCase(); })[0];
+    open(same ? same.key : '~'+n);
+  };
+}
+function salaryPerson(V, r, key){
+  var x = r.staff.filter(function(s){ return s.key === key || (s.manual && s.key === key.toLowerCase()); })[0];
+  if(!x && key.charAt(0) === '~') x = {key:key, name:key.slice(1), manual:true, active:true, total:0, pending:0, payments:[]};
+  if(!x){ go('#salary/'+r.month); return; }
+  var ref = uuid(), m = r.month;
+  V.innerHTML = '<div class="card"><a href="#salary/'+m+'" class="muted">→ رجوع لموظفي '+monthName(m)+'</a>'
+    + '<h2 style="margin:6px 0 0">'+esc(x.name)+'</h2><div class="muted">راتب شهر '+monthName(m)+'</div>'
+    + '<div class="center" style="padding:10px"><div class="muted">إجمالي المستلم لهذا الشهر</div><div class="amt big mono">'+money(x.total)+'</div><div class="muted">ريال سعودي'
+    + (Number(x.pending) ? ' · بانتظار الصرف <b class="mono">'+money(x.pending)+'</b>' : '')+'</div></div>'
+    + '<h3>الدفعات ('+x.payments.length+')</h3>'
+    + (x.payments.length ? '<ul class="list">' + x.payments.map(function(v){
+        return '<li data-v="'+v.id+'"><div class="grow"><div class="t"><span class="mono">'+esc(v.no)+'</span> '+vTag(v.status)+(v.signed ? '<span class="tag s2">✓ وقّع بالاستلام</span>' : '<span class="tag s1">لم يوقّع</span>')+'</div>'
+          + '<div class="s">'+fmtDate(v.voucher_date)+' · '+esc(VMETHOD[v.method]||v.method)+(v.reference ? ' · <span class="mono">'+esc(v.reference)+'</span>' : '')+' · '+esc(v.purpose)+(v.notes ? '<br>ملاحظات: '+esc(v.notes) : '')+'</div>'
+          + '<a href="#" class="muted" data-mv="'+v.id+'">تغيير الشهر</a></div><b class="mono">'+money(v.amount)+'</b></li>'; }).join('') + '</ul>'
+        : '<div class="muted" style="padding:6px 0">لم يستلم شيئاً من راتب هذا الشهر</div>') + '</div>'
+    + (x.active ? '<div class="card"><h2>صرف دفعة</h2>'
+      + '<div class="row"><div class="field grow"><label>المبلغ (ريال)</label><input id="slA" class="mono" inputmode="decimal" placeholder="0.00"></div>'
+      + '<div class="field grow"><label>تاريخ الصرف</label><input type="date" id="slD" value="'+todayISO()+'"></div></div>'
+      + '<div class="row"><div class="field grow"><label>طريقة الدفع</label><select id="slM">'+Object.keys(VMETHOD).map(function(k){ return '<option value="'+k+'">'+VMETHOD[k]+'</option>'; }).join('')+'</select></div>'
+      + '<div class="field grow"><label>رقم الحوالة / المرجع (اختياري)</label><input id="slR" class="mono"></div></div>'
+      + '<div class="field"><label>ملاحظة (اختياري)</label><input id="slN"></div>'
+      + '<div id="slMsg"></div><button class="btn ok big" id="slGo">✓ صرف الدفعة</button>'
+      + '<p class="muted" style="margin-top:8px">يصدر بها أمر صرف مصروف في «السندات»'+(x.manual ? '.' : '، ويظهر للموظف في «سنداتي» ليوقّع بالاستلام.')+'</p></div>'
+      : '<div class="msg warn">حساب هذا الموظف موقوف، فلا يمكن الصرف له من هنا.</div>');
+  Array.prototype.forEach.call(V.querySelectorAll('li[data-v]'), function(el){ el.onclick = function(){ go('#vch/'+el.getAttribute('data-v')); }; });
+  Array.prototype.forEach.call(V.querySelectorAll('a[data-mv]'), function(a){ a.onclick = function(e){
+    e.preventDefault(); e.stopPropagation();
+    var to = window.prompt('انقل هذه الدفعة إلى راتب شهر (مثال 2026-11):', m); if(to === null) return;
+    to = to.replace(/[٠-٩]/g, function(d){ return '٠١٢٣٤٥٦٧٨٩'.indexOf(d); }).trim();
+    if(to === m) return;
+    if(!monthOk(to)){ toast('اكتب الشهر هكذا: 2026-11', 4000); return; }
+    rpc('imp_salary_set_month', {p_id:+a.getAttribute('data-mv'), p_month:to}).then(function(){ toast('✓ نُقلت الدفعة إلى '+monthName(to)); route(); })
+      .catch(function(er){ toast(er.message, 4000); });
+  }; });
+  if($('slGo')) $('slGo').onclick = function(){
+    var b = this, amt = num($('slA').value);
+    if(!(amt > 0)){ $('slMsg').innerHTML = '<div class="msg err">اكتب المبلغ</div>'; return; }
+    if(!window.confirm('صرف '+money(amt)+' ر.س '+VMETHOD[$('slM').value]+' إلى '+x.name+' من راتب '+monthName(m)+'؟')) return;
+    b.disabled = true; $('slMsg').innerHTML = '';
+    rpc('imp_salary_pay', {p_month:m, p_data:{client_ref:ref, amount:String(amt), voucher_date:$('slD').value, method:$('slM').value,
+        reference:$('slR').value, notes:$('slN').value, staff:x.manual ? null : x.key, name:x.manual ? x.name : ''}})
+      .then(function(v){ toast('✓ صُرفت الدفعة — '+v.no, 4000); route(); })
+      .catch(function(e){ b.disabled = false; $('slMsg').innerHTML = '<div class="msg err">'+esc(salErr(e).message)+'</div>'; });
+  };
+}
+
 function payForm(r){
   var v = r.vehicle;
   return '<div class="card"><a href="#cashier" class="muted">→ رجوع للقائمة</a><h2 style="margin-top:6px">القبض وإصدار الفاتورة</h2>'
@@ -3659,7 +3762,7 @@ function renderVoucher(V, v){
     + '<div class="muted" style="text-align:center;margin-bottom:14px">'+esc(tafqit(v.amount))+'</div>'
     + '<dl class="kv">'
     + kv(pay ? 'اصرفوا إلى' : 'استلمنا من', v.party_name + (pay ? (v.beneficiary_type === 'internal' ? ' (مستفيد داخلي — موظف)' : ' (مستفيد خارجي)') : '')) + kv('الجوال', v.party_phone, true)
-    + kv(pay ? 'وذلك مقابل' : 'وذلك عن', v.purpose) + kv('التصنيف', v.category)
+    + kv(pay ? 'وذلك مقابل' : 'وذلك عن', v.purpose) + kv('التصنيف', v.category) + (v.salary_month ? kv('راتب شهر', monthName(v.salary_month)) : '')
     + kv('طريقة الدفع', VMETHOD[v.method]) + kv('رقم المرجع', v.reference, true)
     + (pay && v.cost_bearer ? kv('التحمّل', v.cost_bearer === 'vehicle' ? 'على المركبة' : 'على المنشأة') : '')
     + (vehs.length ? '<dt>'+(vehs.length > 1 ? 'المركبات ('+vehs.length+')' : 'المركبة')+'</dt><dd>'+vehHtml+'</dd>' : '')
