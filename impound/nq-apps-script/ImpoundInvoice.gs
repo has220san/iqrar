@@ -58,7 +58,29 @@ function impRpc_(fn, args) {
   return j;
 }
 
+/**
+ * تجهيز الأوراق (ensureDatabase_) مرة كل 6 ساعات بدل كل فاتورة.
+ * يُعاد فوراً إن كانت ورقة «الفواتير» غير موجودة.
+ */
+function impEnsureDb_() {
+  const cache = CacheService.getScriptCache();
+  if (cache.get('IMP_DB_OK') && SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SH_INVOICES)) return;
+  ensureDatabase_();
+  cache.put('IMP_DB_OK', '1', 21600);
+}
+
+/** زمن كل خطوة بالملي ثانية: يظهر في Apps Script → Executions */
+function impTimer_() {
+  const t0 = Date.now(), steps = [];
+  let last = t0;
+  return {
+    step: function (name) { const n = Date.now(); steps.push(name + '=' + (n - last)); last = n; },
+    log: function (label) { console.log(label + ' total=' + (Date.now() - t0) + ' ' + steps.join(' ')); }
+  };
+}
+
 function issueImpoundInvoice_(b) {
+  const tm = impTimer_();
   const token  = String(b.token || '');
   const relId  = Number(b.release) || 0;
   const method = String(b.method || '');
@@ -67,19 +89,23 @@ function issueImpoundInvoice_(b) {
   if (!IMP_PAY[method]) throw new Error('اختر طريقة الدفع');
 
   const me = requireAuth_(token, false);
+  tm.step('auth');
   const props = PropertiesService.getScriptProperties();
   const key = 'IMP_REL_' + relId;
 
   const lock = LockService.getScriptLock();
   lock.waitLock(20000);
+  tm.step('lock');
   try {
-    ensureDatabase_();
+    impEnsureDb_();
+    tm.step('ensure');
     let number = props.getProperty(key);
 
     if (!number) {
       // الطلب من قائمة الصندوق (تتحقق قاعدة الإيواء أن المستخدم محاسب أو مدير)
       const q = impRpc_('imp_release_queue', { p_token: token, p_view: 'cashier' });
       const r = (q.waiting || []).filter(x => Number(x.id) === relId)[0];
+      tm.step('queue');
       if (!r) throw new Error('الطلب ليس بانتظار السداد (سُدّد أو أُرجع للاستقبال)');
 
       const v      = r.vehicle || {};
@@ -91,6 +117,7 @@ function issueImpoundInvoice_(b) {
                       .filter(Boolean).join(' — ');
 
       number = nextInvoiceNumber_();
+      tm.step('number');
       const when = normalizeDateTime_('');
       SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SH_INVOICES).appendRow([
         number, when, plate,
@@ -106,15 +133,18 @@ function issueImpoundInvoice_(b) {
         me.name,
         ST_ACTIVE, '', ''
       ]);
+      tm.step('row');
       replaceItems_(number, [{
         to: IMP_ITEM + (v.days != null ? ' — ' + v.days + ' يوم' : ''),
         fare: amount
       }]);
+      tm.step('items');
       writeLog_(number, 'إصدار',
         'إيواء — اللوحة: ' + plate + ' — الإجمالي: ' + amount + ' — الدفع: ' + IMP_PAY[method] +
         ' — طلب ' + relId, me.name);
       props.setProperty(key, number);
       SpreadsheetApp.flush();
+      tm.step('save');
     }
 
     // تسجيل السداد في قاعدة الإيواء مع رقم الفاتورة
@@ -131,8 +161,10 @@ function issueImpoundInvoice_(b) {
       }
       throw err;
     }
+    tm.step('pay');
     return { number: number, release: rel };
   } finally {
+    tm.log('impound_invoice ' + relId);
     lock.releaseLock();
   }
 }

@@ -464,11 +464,13 @@ function loadAnyImage(file){
 function compressImage(file, maxBytes, startSide){
   maxBytes = maxBytes || MAX_PHOTO_BYTES;
   return loadAnyImage(file).then(function(img){
-    var maxSide = startSide || 1600, q = 0.82;
+    var maxSide = startSide || 1600, q = 0.82, c = null, drawn = 0;
     function pass(){
-      var w = img.width, h = img.height, k = Math.min(1, maxSide / Math.max(w, h));
-      var c = document.createElement('canvas'); c.width = Math.round(w*k); c.height = Math.round(h*k);
-      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      if(drawn !== maxSide){   // خفض الجودة وحده لا يحتاج إعادة رسم الصورة الأصلية
+        var w = img.width, h = img.height, k = Math.min(1, maxSide / Math.max(w, h));
+        c = document.createElement('canvas'); c.width = Math.round(w*k); c.height = Math.round(h*k);
+        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); drawn = maxSide;
+      }
       return new Promise(function(ok){ c.toBlob(ok, 'image/jpeg', q); });
     }
     function loop(b){
@@ -545,6 +547,50 @@ function phStore(p){ if(!p) return p; var o = Object.assign({}, p); delete o.blo
 function phLoad(p){ if(!p || !p.blob) return null; p.blobUrl = URL.createObjectURL(p.blob); return p; }
 function obDel(k){ return db().then(function(d){ return new Promise(function(ok){ var t=d.transaction('outbox','readwrite'); t.objectStore('outbox').delete(k); t.oncomplete=ok; t.onerror=ok; }); }); }
 
+/* ================= رفع الصور أثناء التصوير =================
+   كل صورة تُرفع في الخلفية فور التقاطها، فلا يبقى عند «إرسال» إلا تسجيل البيانات.
+   إن فشل الرفع المسبق فلا يظهر خطأ: ترفعها sendItemNow عند الإرسال كالمعتاد. */
+var UP = {urls:[], asking:null, jobs:new Map(), queue:[], active:0};
+var UP_URL_MS = 90*60*1000;   // روابط الرفع صالحة ساعتين، ونستغني عنها قبل ذلك
+function upUrls(){
+  UP.urls = UP.urls.filter(function(u){ return Date.now() - u.at < UP_URL_MS && u.token === token; });
+  if(UP.urls.length || !token) return Promise.resolve();
+  if(!UP.asking){
+    var at = Date.now(), tk = token;
+    UP.asking = filesFn({action:'upload', count:8}).then(function(j){ j.uploads.forEach(function(u){ UP.urls.push({path:u.path, url:u.url, at:at, token:tk}); }); });
+    var free = function(){ UP.asking = null; }; UP.asking.then(free, free);
+  }
+  return UP.asking;
+}
+function putPhoto(u, blob, ms){
+  return fetchT(u.url, {method:'PUT', headers:{'Content-Type':'image/jpeg','x-upsert':'false'}, body:blob}, ms)
+    .then(function(r){ if(!r.ok){ var x = new Error('تعذّر رفع صورة (' + r.status + ')'); if(r.status >= 500) x.net = true; throw x; } return u.path; });
+}
+/* done(path) تُنادى عند نجاح الرفع. الوعد يعيد المسار، أو null إن لم تُرفع */
+function preUpload(blob, done){
+  if(UP.jobs.has(blob)) return;
+  var job = {blob:blob, done:done};
+  job.p = new Promise(function(ok){ job.ok = ok; });
+  UP.jobs.set(blob, job); UP.queue.push(job); upPump();
+}
+function upPump(){
+  while(UP.active < 2 && UP.queue.length) upRun(UP.queue.shift());
+}
+function upRun(job){
+  UP.active++;
+  upUrls().then(function(){
+    var u = UP.urls.shift(); if(!u) throw new Error('لا يوجد رابط رفع');
+    return putPhoto(u, job.blob, 60000);
+  }).then(function(path){ job.ok(path); if(job.done) job.done(path); }, function(){ UP.jobs.delete(job.blob); job.ok(null); })
+    .then(function(){ UP.active--; upPump(); });
+}
+/* صورة حُذفت أو استُبدلت قبل أن يبدأ رفعها: لا تُرفع */
+function upDrop(blob){
+  var i = UP.queue.findIndex(function(j){ return j.blob === blob; });
+  if(i >= 0) UP.queue.splice(i, 1)[0].ok(null);
+  UP.jobs.delete(blob);
+}
+
 var obBusy = false, obSending = {};
 function refreshOutboxBtn(){
   obAll().then(function(all){
@@ -564,22 +610,24 @@ function sendItem(it){
   return run;
 }
 function sendItemNow(it){
-  var pending = it.photos.filter(function(p){ return !p.path; });
-  var chain = Promise.resolve();
-  if(pending.length){
-    chain = filesFn({action:'upload', count: pending.length}).then(function(j){
+  /* صور بدأ رفعها أثناء التصوير: ننتظرها بدل رفعها مرة ثانية */
+  var early = it.photos.filter(function(p){ return !p.path && p.blob && UP.jobs.has(p.blob); });
+  var chain = Promise.all(early.map(function(p){ return UP.jobs.get(p.blob).p.then(function(path){ if(path){ p.path = path; return obPut(it); } }); }));
+  chain = chain.then(function(){
+    var pending = it.photos.filter(function(p){ return !p.path; });
+    if(!pending.length) return;
+    return filesFn({action:'upload', count: pending.length}).then(function(j){
       /* ثلاث صور معاً بدل واحدة تلو الأخرى، ولكل صورة مهلة دقيقتين */
       var next = 0, failed = false;
       function worker(){
         if(failed || next >= pending.length) return Promise.resolve();
         var i = next++, p = pending[i], u = j.uploads[i];
-        return fetchT(u.url, {method:'PUT', headers:{'Content-Type':'image/jpeg','x-upsert':'false'}, body:p.blob}, 120000)
-          .then(function(r){ if(!r.ok){ var x = new Error('تعذّر رفع صورة (' + r.status + ')'); if(r.status >= 500) x.net = true; throw x; } p.path = u.path; return obPut(it); })
+        return putPhoto(u, p.blob, 120000).then(function(path){ p.path = path; return obPut(it); })
           .then(worker, function(e){ failed = true; throw e; });
       }
       return Promise.all([worker(), worker(), worker()]);
     });
-  }
+  });
   return chain.then(function(){
     if(it.newDriver && !it.data.driver_id){
       return rpc('imp_driver_save', {p_kind:'external', p_name:it.newDriver.name, p_phone:it.newDriver.phone})
@@ -810,6 +858,8 @@ function viewIntake(V){
       IN.data = Object.assign(IN.data, dr.data||{});
       if(intakeSites().indexOf(IN.data.site) < 0) IN.data.site = intakeSites()[0] || '';
       IN.restored = intakeHasData();
+      Object.keys(IN.photos).forEach(function(k){ intakeUp(IN.photos[k]); });
+      IN.extras.forEach(intakeUp);
     }
     show();
   });
@@ -826,7 +876,15 @@ function intakeSave(){
     draftPut(intakeKey(), {photos:ph, extras:IN.extras.map(phStore), data:{site:IN.data.site, plate:IN.data.plate||''}});
   }, 250);
 }
-function intakeReset(){ clearTimeout(intakeSave._h); IN = null; gpsStop(); draftDel(intakeKey()); }
+/* رفع صورة الإيواء في الخلفية، وحفظ مسارها في المسودة حتى لا تُرفع مرتين */
+function intakeUp(p){
+  var b = p && p.blob; if(!b || p.path) return;
+  preUpload(b, function(path){ if(p.blob === b){ p.path = path; intakeSave(); } });
+}
+function intakeDrop(p){ if(p && p.blob) upDrop(p.blob); }
+function intakeReset(){ clearTimeout(intakeSave._h);
+  if(IN){ Object.keys(IN.photos).forEach(function(k){ intakeDrop(IN.photos[k]); }); IN.extras.forEach(intakeDrop); }
+  IN = null; gpsStop(); draftDel(intakeKey()); }
 /* السائق يصوّر ويسجّل مثل الحارس، والمركبة تُسجّل باسمه. صورة مكانها في الحوش يلتقطها الحارس عند المطابقة */
 function isDrv(){ return ME && ME.role === 'driver'; }
 function intakeSites(){ return isDrv() ? ME.all_sites.filter(function(x){ return x.active; }).map(function(x){ return x.code; }) : ME.sites; }
@@ -895,7 +953,7 @@ function askDel(){ return window.confirm('حذف هذه الصورة؟'); }
 /* تغيير صورة إضافية مع بقاء نوعها وملاحظتها */
 function swapPhoto(p, src, done){
   pickPhoto(false, src).then(function(f){ if(!f.length) return;
-    return compressImage(f[0]).then(function(b){ p.blob = b; p.blobUrl = URL.createObjectURL(b); done(); });
+    return compressImage(f[0]).then(function(b){ upDrop(p.blob); delete p.path; p.blob = b; p.blobUrl = URL.createObjectURL(b); done(); });
   }).catch(function(){ toast('تعذّر قراءة الصورة، حاول مرة أخرى'); });
 }
 /* عرض الصورة الملتقطة بحجم كامل */
@@ -965,13 +1023,13 @@ function renderIntake(V){
   $('fPlate').oninput = function(){ d.plate = $('fPlate').value; intakeSave(); };
   INTAKE_STEPS.forEach(function(s){ bindShot('sh_'+s.kind, function(src){
     pickPhoto(false, src).then(function(f){ if(!f.length) return; $('sh_'+s.kind).innerHTML = '<span>جارٍ التجهيز…</span>';
-      compressImage(f[0]).then(function(b){ IN.photos[s.kind] = {kind:s.kind, blob:b, blobUrl:URL.createObjectURL(b), taken_at:Date.now()}; renderIntake(); })
+      compressImage(f[0]).then(function(b){ intakeDrop(IN.photos[s.kind]); intakeUp(IN.photos[s.kind] = {kind:s.kind, blob:b, blobUrl:URL.createObjectURL(b), taken_at:Date.now()}); renderIntake(); })
         .catch(function(){ toast('تعذّر قراءة الصورة، حاول مرة أخرى'); renderIntake(); }); });
   }); });
-  [].forEach.call(V.querySelectorAll('[data-rm]'), function(b){ b.onclick = function(){ if(!askDel()) return; IN.extras.splice(+b.getAttribute('data-rm'), 1); renderIntake(); }; });
-  [].forEach.call(V.querySelectorAll('[data-rmk]'), function(b){ b.onclick = function(){ if(!askDel()) return; delete IN.photos[b.getAttribute('data-rmk')]; renderIntake(); }; });
-  IN.extras.forEach(function(p, i){ bindShot('ex_'+i, function(src){ swapPhoto(p, src, function(){ renderIntake(); }); }); });
-  bindExtraChooser(function(list){ IN.extras = IN.extras.concat(list); renderIntake(); });
+  [].forEach.call(V.querySelectorAll('[data-rm]'), function(b){ b.onclick = function(){ if(!askDel()) return; intakeDrop(IN.extras.splice(+b.getAttribute('data-rm'), 1)[0]); renderIntake(); }; });
+  [].forEach.call(V.querySelectorAll('[data-rmk]'), function(b){ b.onclick = function(){ if(!askDel()) return; var k = b.getAttribute('data-rmk'); intakeDrop(IN.photos[k]); delete IN.photos[k]; renderIntake(); }; });
+  IN.extras.forEach(function(p, i){ bindShot('ex_'+i, function(src){ swapPhoto(p, src, function(){ intakeUp(p); renderIntake(); }); }); });
+  bindExtraChooser(function(list){ IN.extras = IN.extras.concat(list); list.forEach(intakeUp); renderIntake(); });
   if($('pkOpen')) $('pkOpen').onclick = function(){ IN.wantPark = true; gpsStart(pkTick); renderIntake(); };
   bindShot('sh_parking', function(src){
     if(!gpsGood()){ toast('انتظر حتى تصل دقة الموقع '+GPS_MAX_M+' أمتار'); return; }
@@ -979,7 +1037,7 @@ function renderIntake(V){
     pickPhoto(false, src).then(function(f){ if(!f.length) return;
       if(gps.fix && gps.fix.accuracy < fix.accuracy) fix = Object.assign({}, gps.fix);
       if(!(fix.accuracy <= GPS_MAX_M)){ toast('الدقة لم تصل '+GPS_MAX_M+' أمتار، أعد المحاولة'); return; }
-      compressImage(f[0]).then(function(b){ IN.photos.parking = {kind:'parking', blob:b, blobUrl:URL.createObjectURL(b), lat:fix.lat, lng:fix.lng, accuracy:fix.accuracy}; renderIntake(); });
+      compressImage(f[0]).then(function(b){ intakeDrop(IN.photos.parking); intakeUp(IN.photos.parking = {kind:'parking', blob:b, blobUrl:URL.createObjectURL(b), lat:fix.lat, lng:fix.lng, accuracy:fix.accuracy}); renderIntake(); });
     });
   });
   function pkTick(){ if($('pkGps')) $('pkGps').innerHTML = gpsBox(); }
@@ -990,7 +1048,7 @@ function renderIntake(V){
     var photos = INTAKE_STEPS.map(function(s){ return IN.photos[s.kind]; }).filter(Boolean).concat(pk && !drv ? [pk] : []).concat(IN.extras);
     var it = {client_ref: uuid(), type:'intake', label: ((d.plate||'').trim() || 'صور مركبة') + ' — ' + (SITES[d.site]||''),
       data: {site:d.site, plate:(d.plate||'').trim(), driver_id: drv ? String(ME.driver_id||'') : '', taken_at: new Date(IN.photos.police_doc.taken_at).toISOString()},
-      photos: photos.map(function(p){ return {kind:p.kind, blob:p.blob, lat:p.lat, lng:p.lng, accuracy:p.accuracy, note:p.note||''}; })};
+      photos: photos.map(function(p){ return {kind:p.kind, blob:p.blob, path:p.path, lat:p.lat, lng:p.lng, accuracy:p.accuracy, note:p.note||''}; })};
     submitOp(it, function(res, queued){
       intakeReset();
       var again = '<a class="btn" href="#new" onclick="go(\'#new\');return false">'+(drv?'تصوير مركبة أخرى':'إيواء جديد')+'</a>';
@@ -2277,15 +2335,20 @@ function payForm(r){
     + '<div id="pMsg"></div><button class="btn ok big" id="pPay">✓ تم القبض — إصدار الفاتورة</button>'
     + '<div style="margin-top:10px"><button class="btn ghost" id="rCancel" data-id="'+r.id+'">العميل يعترض على المبلغ أو طريقة الدفع — إرجاع للاستقبال</button> <a class="btn ghost" href="#v/'+v.id+'">ملف المركبة</a></div></div>';
 }
+var PAID = null;   // آخر فاتورة صدرت: تُعرض فوراً بدل طلبها من الخادم مرة ثانية
 function bindPay(r){
+  /* إيقاظ سكربت الفواتير عند فتح الطلب، حتى لا ينتظر أمين الصندوق تشغيله بعد الضغط. لا يغيّر شيئاً */
+  if(NQ_URL && Date.now() - (bindPay.at||0) > 120000){ bindPay.at = Date.now(); fetchT(NQ_URL, {method:'POST', body:'{"action":"ping"}'}, 30000).catch(function(){}); }
   $('pPay').onclick = function(){
     var m = r.pay_method || $('pMethod').value;
     if(!m){ $('pMsg').innerHTML = '<div class="msg err">اختر طريقة الدفع</div>'; return; }
     if(!window.confirm('تأكيد قبض '+money(r.amount)+' ر.س '+PAY[m]+'؟')) return;
     var lbl = this.textContent; this.disabled = true; this.textContent = 'جارٍ إصدار الفاتورة…';
+    var t0 = Date.now(), sec = function(){ return Math.round((Date.now()-t0)/1000); };
+    var tick = setInterval(function(){ if($('pPay') && $('pPay').disabled) $('pPay').textContent = 'جارٍ إصدار الفاتورة… ' + sec() + ' ث'; else clearInterval(tick); }, 1000);
     payRelease(r.id, m, $('pNote').value)
-      .then(function(x){ toast('✓ صدرت الفاتورة '+x.invoice_label); go('#print/'+r.vehicle_id+'/'+r.id+'/inv'); })
-      .catch(function(e){ $('pPay').disabled = false; $('pPay').textContent = lbl; $('pMsg').innerHTML = '<div class="msg err">'+esc(e.message)+'</div>'; });
+      .then(function(x){ clearInterval(tick); PAID = x; toast('✓ صدرت الفاتورة '+x.invoice_label+' خلال '+sec()+' ث'); go('#print/'+r.vehicle_id+'/'+r.id+'/inv'); })
+      .catch(function(e){ clearInterval(tick); if(!$('pPay')) return toast(e.message, 5000); $('pPay').disabled = false; $('pPay').textContent = lbl; $('pMsg').innerHTML = '<div class="msg err">'+esc(e.message)+'</div>'; });
   };
   $('rCancel').onclick = function(){
     var why = window.prompt('سبب الإرجاع للاستقبال:'); if(!why) return;
@@ -2333,7 +2396,8 @@ function sealDraw(){
 function viewPrint(V, p){
   var vid = parseInt(p[0],10), rid = parseInt(p[1],10), kind = p[2] === 'exit' ? 'exit' : 'inv';
   V.innerHTML = '<div class="center muted">جارٍ التحميل…</div>';
-  rpc('imp_release_get', {p_vehicle:vid}).then(function(list){
+  var now = kind === 'inv' && PAID && PAID.id === rid && PAID.vehicle ? PAID : null; PAID = null;
+  (now ? Promise.resolve([now]) : rpc('imp_release_get', {p_vehicle:vid})).then(function(list){
     var r = list.filter(function(x){ return x.id === rid; })[0];
     if(r && kind!=='exit' && !r.invoice_no && r.nq_invoice_no){
       // أمر خروج مباشر من فاتورة نظام الفواتير: الفاتورة نفسها في نظام الفواتير لا هنا
