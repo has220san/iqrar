@@ -645,6 +645,7 @@ function tabs(){
   if(can('data_entry')) t.push(['#review','المراجعة']);
   if(can('reception','accountant')) t.push(['#release','أمر الخروج']);
   if(can('accountant')) t.push(['#cashier','الصندوق']);
+  if(ME.inv) t.push(['#inv','الجرد']);  // 074
   t.push(['#list','المركبات']);
   if(!can('reception') && ME.role !== 'guard') t.push(['#drivers','السائقون']);  // السائقون مخفية عن الاستقبال والحارس
   if(can('accountant')) t.push(['#accounts','حسابات السائقين']);
@@ -684,7 +685,7 @@ function route(){
   var V = $('view'); window.scrollTo(0,0);
   var r = {'#dash':viewDash,'#new':viewIntake,'#incoming':viewIncoming,'#review':viewReview,'#list':viewList,
            '#v':viewVehicle,'#drivers':viewDrivers,'#staff':viewStaff,'#outbox':viewOutbox,
-           '#release':viewReleaseQueue,'#cashier':viewCashier,'#salary':viewSalary,'#print':viewPrint,'#waiver':viewWaiver,'#iqrar':viewIqrar,'#gate':viewGate,
+           '#release':viewReleaseQueue,'#cashier':viewCashier,'#salary':viewSalary,'#print':viewPrint,'#waiver':viewWaiver,'#iqrar':viewIqrar,'#gate':viewGate,'#inv':viewInv,
            '#accounts':viewAccounts,'#acct':viewAcct,'#maint':viewMaint,'#daNew':viewDaNew,'#dq':viewDriverLookup,
            '#vouchers':viewVouchers,'#vnew':viewVoucherNew,'#vch':viewVoucher,'#reports':viewReports,'#daEdit':viewDaEdit,
            '#invEdit':viewInvoiceEdit,'#iedit':viewIntakeEdit,'#my':viewMyVouchers,'#myv':viewMyVoucher,'#quotes':viewQuotes,'#quote':viewQuote,'#qedit':viewQuoteEdit}[p[0].split('?')[0]] || viewDash;
@@ -1185,13 +1186,14 @@ function kv(k, val, mono){ return (val === null || val === undefined || val === 
 function auditLabel(a){ return {intake:'تسجيل دخول',intake_driver:'تسجيل دخول من السائق',intake_edit:'تعديل التسجيل / الصور',guard_check:'مطابقة الحارس وتصوير مكانها في الحوش',review:'مراجعة وحفظ',edit:'تعديل',belongings:'صور مقتنيات',transfer_send:'إرسال للنقل',transfer_receive:'استلام بعد النقل',
   release_request:'إرسال المبلغ للصندوق',release_cancel:'إلغاء طلب أمر الخروج',payment:'سداد في الصندوق',exit_order:'أمر خروج',gate_exit:'خروج من البوابة',exit_prep:'تجهيز الحارس للمركبة',exit_waiver:'موافقة العميل على إقرار الاستلام',exit_void:'إلغاء أمر الخروج',exit_direct_invoice:'أمر خروج مباشر من فاتورة',exit_no_invoice:'أمر خروج بدون فاتورة',exit_pre_system:'تسجيل خروج قبل النظام (أمر خروج سابق)',release_void:'إلغاء الطلب والفاتورة',
   handover_upload:'رفع نموذج تسليم المركبة',iqrar_copy:'حفظ نسخة إقرار التنازل',location_edit:'تعديل موقع المركبة',vehicle_delete:'حذف ملف المركبة',handover_override:'اعتماد المدير لنموذج التسليم',handover_change:'تغيير نموذج تسليم المركبة',
-  voucher_payment:'أمر صرف',voucher_receipt:'سند قبض',voucher_pay:'تنفيذ الصرف',voucher_cancel:'إلغاء سند',voucher_notes:'تعديل الملاحظات',voucher_staff_sign:'توقيع الموظف',voucher_party_sign:'توقيع الطرف الآخر',salary_month:'تغيير شهر الراتب'}[a] || a; }
+  voucher_payment:'أمر صرف',voucher_receipt:'سند قبض',voucher_pay:'تنفيذ الصرف',voucher_cancel:'إلغاء سند',voucher_notes:'تعديل الملاحظات',voucher_staff_sign:'توقيع الموظف',voucher_party_sign:'توقيع الطرف الآخر',salary_month:'تغيير شهر الراتب',
+  inv_count:'تم الجرد',inv_new:'تسجيل من الجرد',inv_undo:'إلغاء الجرد',inv_check:'إفادة عن مركبة لم تُجرد'}[a] || a; }
 var AUDIT_F = {impound_no:'رقم الإيواء',plate:'اللوحة',vin:'رقم الهيكل',make_model:'النوع',model_year:'الموديل',color:'اللون',vehicle_class:'التصنيف',
   officer_name:'الضابط',source_place:'من أين أتت',case_no:'رقم القضية',notes:'ملاحظات',plates_count:'عدد اللوحات',impound_reason:'سبب الحجز',branch:'الفرع',
   department:'القسم',center:'المركز',has_key:'مفتاح',has_recorder:'مسجل'};
 function auditVal(k, x){ if(x===null||x==='') return '—'; if(k==='has_key'||k==='has_recorder') return ynTxt(x)||'—'; return x; }
 function auditText(a){
-  if(a.action==='review' || a.action==='edit' || a.action==='location_edit'){ var c=a.changes||{}; return Object.keys(c).filter(function(k){return k!=='status';}).map(function(k){ return (AUDIT_F[k]||k)+': '+auditVal(k,c[k][0])+' ← '+auditVal(k,c[k][1]); }).join(' | '); }
+  if(a.action==='review' || a.action==='edit' || a.action==='location_edit' || a.action==='inv_count'){ var c=a.changes||{}; return Object.keys(c).filter(function(k){return k!=='status';}).map(function(k){ return (AUDIT_F[k]||k)+': '+auditVal(k,c[k][0])+' ← '+auditVal(k,c[k][1]); }).join(' | '); }
   if(a.action==='intake_edit'){ var e=a.changes||{}, t=[];
     if(e.replaced_photos && e.replaced_photos.length) t.push('إعادة تصوير: '+e.replaced_photos.map(function(k){ return KIND[k]||k; }).join('، '));
     if(e.extra_photos) t.push('صور إضافية: '+e.extra_photos);
@@ -1199,6 +1201,7 @@ function auditText(a){
     if(e.removed_photos && e.removed_photos.length) t.push('حذف: '+e.removed_photos.map(function(x){ return KIND[x.kind]||x.kind; }).join('، '));
     ['plate','vin','impound_no','source_place'].forEach(function(k){ if(e[k]) t.push((AUDIT_F[k]||k)+': '+auditVal(k,e[k][0])+' ← '+auditVal(k,e[k][1])); });
     return t.join(' | '); }
+  if(a.action==='inv_check') return (INV_ANS[a.changes.answer]||'حُذفت الإفادة')+(a.changes.to?': '+(SITES[a.changes.to]||a.changes.to):'')+(a.changes.note?' — '+a.changes.note:'');
   if(a.action==='transfer_send') return SITES[a.changes.from]+' → '+SITES[a.changes.to];
   if(a.action==='release_request') return money(a.changes.amount)+' ر.س'+(a.changes.customer?' — '+a.changes.customer:'');
   if(a.action==='release_cancel') return a.changes.reason||'';
@@ -4016,6 +4019,323 @@ function finReport(r){
   return h;
 }
 
+/* ================= الجرد =================
+   الحارس يصوّر اللوحة، فيُقرأ الرقم داخل الجوال (impound/ocr/plate.js) وتظهر بيانات المركبة ليؤكدها.
+   الصورة لا تُرسل ولا تُحفظ. القوائم والقرارات في 074_inventory.sql */
+var INV_RES = {ok:'مطابقة', other_site:'مسجلة في حوش آخر', transit:'مسجلة في النقل', exited:'مسجلة أنها خرجت', 'new':'غير مسجلة سابقاً'};
+var INV_ANS = {moved:'نُقلت إلى حوش آخر', exited:'خرجت', unknown:'لم يُعرف مكانها'};
+var INV_F = {plate:'اللوحة', vin:'رقم الهيكل', make_model:'النوع', color:'اللون'};
+var INVC = null;     // المركبة التي تُجرد الآن
+var _invOpts = null;
+function invErr(e){ return /Could not find the function|PGRST202/.test(e.message||'') ? new Error('صفحة الجرد تحتاج تنفيذ الملف 074_inventory.sql في Supabase أولاً') : e; }
+function invName(v){ return esc(v.plate || (v.vin ? 'هيكل ' + v.vin : 'ملف #' + v.id)); }
+/* التبويب: للمدير والمحاسب، وللحارس ما دام مكلّفاً بجرد مفتوح */
+function invRefresh(){
+  return rpc('imp_inv_list').then(function(r){
+    var on = can('accountant') || r.invs.length > 0;
+    if(!!ME.inv !== on){ ME.inv = on; tabs(); }
+    return r;
+  });
+}
+function invScript(){ return loadScript(location.origin + location.pathname.replace(/[^\/]*$/, '') + 'impound/ocr/plate.js').then(function(){ return window.PlateReader; }); }
+
+function viewInv(V, p){
+  var id = parseInt(p[0], 10);
+  V.innerHTML = '<div class="center muted">جارٍ التحميل…</div>';
+  if(id && p[1] === 'left') return invLeft(V, id);
+  if(id && p[1] === 'r') return invReport(V, id);
+  invRefresh().then(function(r){
+    if(!id) return invHome(V, r);
+    var i = r.invs.filter(function(x){ return x.id === id; })[0];
+    if(!i || !i.can_count) throw new Error('هذا الجرد مغلق أو لست مكلّفاً به');
+    invCount(V, i);
+  }).catch(function(e){ fail(V, invErr(e)); });
+}
+
+/* ---- قائمة الجرود، والانتهاء من الحوش، وفتح جرد جديد (المدير) ---- */
+function invPeople(people, on, cls){
+  return people.map(function(u){ return '<label class="chk"><input type="checkbox" class="'+cls+'" value="'+esc(u.username)+'"'+(on.indexOf(u.username)>=0?' checked':'')+'> '+esc(u.name)
+    + ' <span class="muted">'+esc((ROLE_NAMES[u.role]||u.role)+(u.sites.length && /^(guard|dhahban)$/.test(u.role) ? ' · '+u.sites.map(function(c){ return SITES[c]||c; }).join('، ') : ''))+'</span></label>'; }).join('');
+}
+function invChecked(cls){ return [].map.call(document.querySelectorAll('.'+cls+':checked'), function(x){ return x.value; }); }
+function invHome(V, r){
+  var mgr = can(), open = r.invs.filter(function(i){ return !i.closed_at; }), old = r.invs.filter(function(i){ return i.closed_at; });
+  var mineOpen = open.filter(function(i){ return i.can_count; }), used = open.map(function(i){ return i.site; });
+  var free = ME.all_sites.filter(function(s){ return s.active && used.indexOf(s.code) < 0; });
+  function card(i){
+    var pct = i.expected ? Math.round(i.expected_done * 100 / i.expected) : 0;
+    return '<div class="card"><h2>جرد '+esc(i.site_name)+(i.finished_at ? ' <span class="tag s2">انتهت الجولة</span>' : '')+'</h2>'
+      + '<div style="background:var(--wash);border-radius:99px;height:10px;overflow:hidden"><div style="height:100%;width:'+pct+'%;background:var(--ok)"></div></div>'
+      + '<p style="margin:6px 0 2px"><b class="mono">'+i.expected_done+'</b> من <b class="mono">'+i.expected+'</b> مركبة مسجلة في الحوش ('+pct+'%)</p>'
+      + '<p class="muted">جرد '+i.done+' مركبة'+(i.can_count ? '، منها '+i.mine+' أنت' : '')+' · فُتح '+fmtDate(i.opened_at)+'</p>'
+      + '<p class="muted">المكلّفون: '+esc(i.staff.map(function(x){ return x.name; }).join('، '))+'</p>'
+      + '<div class="row" style="margin-top:10px">'
+      + (i.can_count ? '<a class="btn grow" href="#inv/'+i.id+'">📷 '+(i.mine ? 'متابعة الجرد' : 'بدء الجرد')+'</a>' : '')
+      + (i.finished_at && i.can_count ? '<a class="btn amber grow" href="#inv/'+i.id+'/left">المركبات التي لم تُجرد</a>' : '')
+      + (can('accountant') ? '<a class="btn ghost grow" href="#inv/'+i.id+'/r">النتيجة</a>' : '') + '</div>'
+      + (mgr ? '<details style="margin-top:8px"><summary>تعديل المكلّفين أو إغلاق الجرد</summary>'+invPeople(r.people, i.staff.map(function(x){ return x.username; }), 'ip'+i.id)
+          + '<div class="row"><button class="btn" data-staff="'+i.id+'">حفظ المكلّفين</button><button class="btn danger" data-close="'+i.id+'">إغلاق الجرد</button></div></details>' : '') + '</div>';
+  }
+  V.innerHTML = open.map(card).join('')
+    + (mineOpen.length ? '<div class="card"><h2>تم الانتهاء من جرد حوش</h2><p class="muted" style="margin-bottom:8px">بعد تصوير كل مركبات الحوش، اختره واضغط الزر. تظهر لك المركبات المسجلة فيه ولم تُجرد لتتأكد: هل نُقلت إلى حوش آخر أم خرجت.</p>'
+        + '<div class="field"><select id="invFin">'+(mineOpen.length > 1 ? '<option value="">اختر الحوش</option>' : '')+mineOpen.map(function(i){ return '<option value="'+i.id+'">'+esc(i.site_name)+'</option>'; }).join('')+'</select></div>'
+        + '<button class="btn ok big" id="invFinGo">✓ تم الانتهاء من جرد الحوش</button><div id="invFinMsg" style="margin-top:8px"></div></div>' : '')
+    + (!open.length && !mgr ? '<div class="card center"><h2>لا يوجد جرد مفتوح</h2></div>' : '')
+    + (mgr && free.length ? '<div class="card"><h2>فتح جرد جديد</h2><div class="field"><label>الحوش</label>'+siteSelect('invSite', free[0].code, free.map(function(s){ return s.code; }))+'</div>'
+        + '<div class="field"><label>المكلّفون بالجرد</label>'+invPeople(r.people, [], 'invP')+'</div><button class="btn big" id="invOpen">فتح الجرد</button><div id="invMsg" style="margin-top:8px"></div></div>' : '')
+    + (old.length ? '<div class="card"><h2>جرود سابقة</h2><ul class="list">'+old.map(function(i){ return '<li data-r="'+i.id+'"><div class="grow"><div class="t">'+esc(i.site_name)+'</div><div class="s">'+fmtDate(i.opened_at)+' إلى '+fmtDate(i.closed_at)+' · جُرد '+i.expected_done+' من '+i.expected+'</div></div></li>'; }).join('')+'</ul></div>' : '');
+  function each(sel, fn){ [].forEach.call(V.querySelectorAll(sel), function(b){ b.onclick = function(){ fn(b); }; }); }
+  function run(b, pr, okMsg){ b.disabled = true; pr.then(function(){ toast(okMsg); viewInv(V, []); }).catch(function(e){ b.disabled = false; toast(e.message, 5000); }); }
+  each('[data-r]', function(b){ go('#inv/'+b.getAttribute('data-r')+'/r'); });
+  each('[data-staff]', function(b){ var k = b.getAttribute('data-staff'); run(b, rpc('imp_inv_set_staff', {p_inv:+k, p_staff:invChecked('ip'+k)}), '✓ حُفظ المكلّفون'); });
+  each('[data-close]', function(b){ if(window.confirm('إغلاق الجرد؟ لن يستطيع الحراس إكماله بعد الإغلاق، ويمكنك إعادة فتحه من النتيجة.')) run(b, rpc('imp_inv_close', {p_inv:+b.getAttribute('data-close')}), '✓ أُغلق الجرد'); });
+  if($('invFinGo')) $('invFinGo').onclick = function(){
+    var b = this, k = +$('invFin').value; if(!k){ $('invFinMsg').innerHTML = '<div class="msg err">اختر الحوش أولاً</div>'; return; }
+    b.disabled = true;
+    rpc('imp_inv_finish', {p_inv:k}).then(function(){ go('#inv/'+k+'/left'); })
+      .catch(function(e){ b.disabled = false; $('invFinMsg').innerHTML = '<div class="msg err">'+esc(e.message)+'</div>'; });
+  };
+  if($('invOpen')) $('invOpen').onclick = function(){
+    var b = this; b.disabled = true;
+    rpc('imp_inv_open', {p_site:$('invSite').value, p_staff:invChecked('invP')})
+      .then(function(x){ toast('✓ فُتح الجرد: '+x.expected+' مركبة'); viewInv(V, []); })
+      .catch(function(e){ b.disabled = false; $('invMsg').innerHTML = '<div class="msg err">'+esc(e.message)+'</div>'; });
+  };
+}
+
+/* ---- شاشة الحارس: صوّر ← راجع الرقم ← أكّد المركبة ---- */
+function invBayKey(i){ return 'invbay:' + i.id; }
+function invCount(V, i){
+  INVC = null;
+  invScript().then(function(R){ return R.load(); }).catch(function(){});   // يُجهَّز القارئ أثناء مشي الحارس إلى أول مركبة
+  if(!_invOpts) rpc('imp_inv_options').then(function(o){ _invOpts = o; }).catch(function(){});
+  window._leave = function(){ if(INVC && INVC.url) URL.revokeObjectURL(INVC.url); INVC = null; };
+  var bay = ''; try{ bay = localStorage.getItem(invBayKey(i)) || ''; }catch(e){}
+  V.innerHTML = '<div class="card"><a href="#inv" class="muted">→ رجوع</a><div class="row" style="margin-top:6px"><h2 class="grow" style="margin:0">جرد '+esc(i.site_name)+'</h2><span class="tag s2">جردت أنت <b class="mono" id="invMine">'+i.mine+'</b></span></div>'
+    + '<div class="field" style="margin:10px 0 0"><label>رقم المربع (اختياري)</label><input id="invBay" value="'+esc(bay)+'" autocomplete="off"><div class="hint">يُسجَّل على كل مركبة تجردها حتى تغيّره.</div></div></div>'
+    + '<div class="card"><button class="btn big" id="invShot">📷 تصوير اللوحة</button><p class="muted" style="margin-top:8px">اقترب حتى تملأ اللوحة نصف الصورة تقريباً. الصورة لقراءة الرقم فقط ولا تُحفظ.</p></div>'
+    + '<div id="invWork"></div><div id="invRecent"></div>';
+  $('invBay').oninput = function(){ try{ localStorage.setItem(invBayKey(i), $('invBay').value.trim()); }catch(e){} };
+  $('invShot').onclick = function(){ pickPhoto(false, 'camera').then(function(f){ if(f.length) invRead(i, f[0]); }); };
+  invRecent(i);
+}
+function invRead(i, file){
+  if(INVC && INVC.url) URL.revokeObjectURL(INVC.url);
+  var c = INVC = {ref:uuid(), url:'', read:'', digits:'', letters:'', vin:''};
+  $('invWork').innerHTML = '<div class="card center muted" style="padding:20px">جارٍ قراءة اللوحة…</div>';
+  $('invWork').scrollIntoView({block:'start', behavior:'smooth'});
+  fileToCanvas(file, 1600).then(function(cv){
+    return new Promise(function(ok){ cv.toBlob(function(b){ if(b) c.url = URL.createObjectURL(b); ok(); }, 'image/jpeg', 0.8); })
+      .then(invScript).then(function(R){ return R.read(cv); });
+  }).then(function(r){ c.digits = r.digits; c.letters = r.letters; c.read = (r.letters + ' ' + r.digits).trim(); }, function(){ c.failed = true; })
+  .then(function(){ if(INVC !== c || !$('invWork')) return; invForm(i); if(c.digits) invFind(i); });
+}
+/* الرقم المقروء قابل للتصحيح دائماً، وبلا لوحة يُكتب رقم الهيكل */
+function invForm(i){
+  var c = INVC;
+  $('invWork').innerHTML = '<div class="card">' + (c.url ? '<img class="preview" src="'+c.url+'" alt="" style="width:100%;max-height:220px;object-fit:contain;background:#000;border-radius:10px;margin-bottom:10px">' : '')
+    + (c.digits ? '' : '<div class="msg warn">'+(c.failed ? 'تعذّر تشغيل قارئ اللوحات. ' : 'لم تُقرأ اللوحة من الصورة. ')+'أعد التصوير من مسافة أقرب، أو اكتب الرقم.</div>')
+    + '<div class="row" style="flex-wrap:nowrap"><div class="field grow" style="min-width:0"><label>الحروف</label><input id="invL" autocomplete="off" placeholder="ا ب ح" value="'+esc(c.letters)+'" style="font-size:20px;font-weight:700;text-align:center"></div>'
+    + '<div class="field grow" style="min-width:0"><label>الأرقام</label><input id="invD" class="mono" inputmode="numeric" autocomplete="off" placeholder="1234" value="'+esc(c.digits)+'" style="font-size:20px;font-weight:700;text-align:center"></div></div>'
+    + '<details'+(c.vin ? ' open' : '')+'><summary>بلا لوحة؟ ابحث برقم الهيكل</summary><div class="field"><input id="invV" class="mono" dir="ltr" autocapitalize="characters" autocomplete="off" placeholder="كاملاً أو آخر 6 خانات" value="'+esc(c.vin)+'"></div></details>'
+    + '<button class="btn '+(c.digits ? 'ghost' : '')+'" id="invGo" style="width:100%">بحث بالرقم المكتوب</button></div><div id="invRes"></div>';
+  $('invGo').onclick = function(){ invFind(i); };
+  ['invL','invD','invV'].forEach(function(k){ $(k).onkeydown = function(e){ if(e.key === 'Enter') invFind(i); }; });
+}
+function invPlate(){ return (INVC.letters + ' ' + INVC.digits).trim(); }
+function invFind(i){
+  var c = INVC, seq = c.seq = (c.seq||0) + 1;
+  c.letters = $('invL').value.trim(); c.digits = $('invD').value.trim(); c.vin = $('invV').value.trim();
+  if(!c.digits && !c.vin){ toast('اكتب أرقام اللوحة أو رقم الهيكل'); return; }
+  $('invRes').innerHTML = '<div class="card muted">جارٍ البحث…</div>';
+  rpc('imp_inv_find', {p_inv:i.id, p_plate:invPlate(), p_vin:c.vin}).then(function(rows){
+    if(INVC !== c || c.seq !== seq) return;
+    c.rows = rows;
+    var exact = rows.filter(function(x){ return x.level === 3; });
+    if(exact.length === 1) invVehicle(i, exact[0]); else invPick(i);
+  }).catch(function(e){ if(INVC === c && c.seq === seq) $('invRes').innerHTML = '<div class="msg err">'+esc(e.message)+'</div>'; });
+}
+function invPick(i){
+  var c = INVC, rows = c.rows;
+  $('invRes').innerHTML = '<div class="card">' + (rows.length ? '<h2>أي مركبة منها أمامك؟</h2><ul class="list">'+rows.map(function(v, n){
+      return '<li data-n="'+n+'"><div class="grow"><div class="t">'+invName(v)+(v.level === 1 || (v.level === 2 && c.letters && v.plate) ? ' <span class="tag s1">قريبة من المقروء</span>' : '')+(v.counted ? ' <span class="tag s2">جُردت</span>' : '')+'</div>'
+        + '<div class="s">'+esc([v.make_model, v.color, v.status === 7 ? 'خرجت' : v.site_name].filter(Boolean).join(' · '))+'</div></div><span class="btn ghost" style="padding:6px 12px">اختيار</span></li>'; }).join('')+'</ul>'
+      : '<div class="msg warn"><b>لا توجد مركبة بهذا الرقم.</b> تأكد من الأرقام والحروف أولاً.</div>')
+    + '<button class="btn '+(rows.length ? 'ghost' : 'amber')+'" id="invNew" style="width:100%;margin-top:10px">غير مسجلة: تعبئة بياناتها الآن</button></div>';
+  [].forEach.call($('invRes').querySelectorAll('[data-n]'), function(li){ li.onclick = function(){ invVehicle(i, rows[+li.getAttribute('data-n')]); }; });
+  $('invNew').onclick = function(){ invVehicle(i, null); };
+}
+function invField(id, label, val, key){ var o = (_invOpts && _invOpts[key]) || [];
+  return '<div class="field"><label>'+label+'</label><input id="'+id+'" autocomplete="off" list="'+id+'L" value="'+esc(val||'')+'"><datalist id="'+id+'L">'+o.map(function(x){ return '<option value="'+esc(x)+'">'; }).join('')+'</datalist></div>'; }
+/* v = null: مركبة غير مسجلة. الحقول المسجلة تُعرض فقط، والفارغة يعبّئها الحارس */
+function invVehicle(i, v){
+  var c = INVC, back = '<button class="btn ghost" id="invBack" style="width:100%;margin-top:8px">'+(v ? 'ليست هذه المركبة' : 'رجوع للنتائج')+'</button>', h = '';
+  function bindBack(){ $('invBack').onclick = function(){ invPick(i); }; }
+  if(v && v.counted){
+    $('invRes').innerHTML = '<div class="card"><div class="msg ok"><b>'+invName(v)+' جُردت من قبل</b><br>'+esc(v.counted.by)+' · '+fmtDT(v.counted.at)+'</div>'
+      + '<button class="btn big" id="invNext">📷 المركبة التالية</button>'+back+'</div>';
+    $('invNext').onclick = function(){ $('invShot').onclick(); }; bindBack(); return;
+  }
+  var out = v && v.status === 7, miss = v ? (out ? [] : v.missing) : ['plate','vin','make_model','color'], ask = function(k){ return miss.indexOf(k) >= 0; };
+  if(v) h += '<h2>'+invName(v)+'</h2><dl class="kv">'+kv('النوع', v.make_model)+kv('اللون', v.color)+kv('الموديل', v.model_year, true)+kv('رقم الهيكل', v.vin, true)
+      + kv('رقم الإيواء', v.impound_no, true)+kv('الموقع المسجل', v.site_name)+kv('المربع المسجل', v.bay)+kv('الدخول', v.entry_at ? fmtDate(v.entry_at) : '')+'</dl>';
+  else h += '<h2>مركبة غير مسجلة</h2><p class="muted">يُنشأ لها ملف في '+esc(i.site_name)+' ويراجعه مدخل البيانات.</p>';
+  h += '<div style="margin-top:10px">';
+  if(v && (v.level === 1 || (v.level === 2 && c.letters && v.plate))) h += '<div class="msg warn">اللوحة المسجلة مختلفة قليلاً عن المقروءة (<b>'+esc(invPlate())+'</b>). تأكد من اللوحة قبل التأكيد.</div>';
+  if(out) h += '<div class="msg err"><b>مسجلة أنها خرجت'+(v.exit_at ? ' بتاريخ '+fmtDate(v.exit_at) : '')+'.</b> إن كانت أمامك فأكّد وجودها، ويراجعها المدير.</div>';
+  else if(v && v.status === 3) h += '<div class="msg warn">مسجلة في النقل ولم تُستلم بعد.</div>';
+  else if(v && !v.same_site) h += '<div class="msg warn">مسجلة في <b>'+esc(v.site_name)+'</b>. يعتمد المدير نقلها إلى '+esc(i.site_name)+'.</div>';
+  if(miss.length){
+    if(v) h += '<div class="msg warn"><b>بيانات ناقصة:</b> '+miss.map(function(k){ return INV_F[k]; }).join('، ')+'. عبّئها الآن.</div>';
+    if(ask('plate')) h += '<div class="field"><label>رقم اللوحة</label><input id="ivPlate" autocomplete="off" placeholder="ا ب ح 1234" value="'+esc(c.digits ? invPlate() : '')+'"></div>'
+        + '<label class="chk"><input type="checkbox" id="ivNoPlate"> المركبة بلا لوحة</label>';
+    if(ask('make_model')) h += invField('ivMake', 'النوع *', '', 'make_model');
+    if(ask('color')) h += invField('ivColor', 'اللون *', '', 'color');
+    if(ask('vin')) h += '<div class="field"><label>رقم الهيكل</label><input id="ivVin" class="mono" dir="ltr" maxlength="20" autocapitalize="characters" autocomplete="off" value="'+esc(c.vin.length > 10 ? c.vin : '')+'"><div class="hint" id="ivVinH">17 خانة، تحت الزجاج الأمامي أو على إطار باب السائق.</div></div>'
+        + '<label class="chk"><input type="checkbox" id="ivNoVin"> رقم الهيكل غير مقروء</label>';
+    if(!v || !v.model_year) h += '<div class="field"><label>سنة الصنع (إن عُرفت)</label><input id="ivYear" class="mono" inputmode="numeric" maxlength="4"></div>';
+    if(!v || !v.vehicle_class) h += invField('ivClass', 'التصنيف (إن عُرف)', '', 'vehicle_class');
+  }
+  h += '<div class="field"><label>ملاحظة (اختياري)</label><input id="ivNote" autocomplete="off" placeholder="مثلاً: اللون المسجل مختلف"></div></div>';
+  $('invRes').innerHTML = '<div class="card">'+h+'<div id="ivMsg"></div><button class="btn ok big" id="ivGo">✓ '+(v ? (miss.length ? 'حفظ البيانات وتسجيل الجرد' : 'هذه هي المركبة، تم الجرد') : 'تسجيل المركبة وجردها')+'</button>'+back+'</div>';
+  bindBack();
+  function val(id){ return $(id) ? $(id).value.trim() : ''; }
+  function on(id){ return !!($(id) && $(id).checked); }
+  if($('ivVin')) $('ivVin').oninput = function(){ var n = $('ivVin').value.replace(/[\s.\-]/g,'').length; $('ivVinH').textContent = n ? 'كتبت '+n+' من 17 خانة' : '17 خانة، تحت الزجاج الأمامي أو على إطار باب السائق.'; };
+  if($('ivNoPlate')) $('ivNoPlate').onchange = function(){ $('ivPlate').disabled = on('ivNoPlate'); };
+  if($('ivNoVin')) $('ivNoVin').onchange = function(){ $('ivVin').disabled = on('ivNoVin'); };
+  $('ivGo').onclick = function(){
+    var b = this, f = {make_model:val('ivMake'), color:val('ivColor'), model_year:val('ivYear'), vehicle_class:val('ivClass')};
+    if(!on('ivNoPlate')) f.plate = val('ivPlate');
+    if(!on('ivNoVin')) f.vin = val('ivVin');
+    var vin = (f.vin||'').replace(/[\s.\-]/g,'').toUpperCase();
+    if(vin && !/^[A-HJ-NPR-Z0-9]{17}$/.test(vin)){
+      if(!window.confirm('رقم الهيكل المكتوب '+vin.length+' خانة، والمعتاد 17 خانة بلا الحروف I وO وQ.\nهل هو مكتوب هكذا على المركبة؟')) return;
+      f.vin_nonstandard = true;
+    }
+    b.disabled = true;
+    rpc('imp_inv_count', {p_inv:i.id, p_data:{client_ref:c.ref, vehicle_id:v ? String(v.id) : '', bay:val('invBay'), note:val('ivNote'),
+        read_plate:c.read, typed:invPlate() !== c.read, vin_unread:on('ivNoVin'), no_plate:on('ivNoPlate'), fields:f}})
+      .then(function(r){
+        if(INVC !== c || !$('invWork')) return;
+        if(!r.duplicate) $('invMine').textContent = +$('invMine').textContent + 1;
+        URL.revokeObjectURL(c.url); INVC = null;
+        $('invWork').innerHTML = '<div class="card"><div class="gate ok" style="margin:0">✓ تم جرد '+(v ? invName(v) : esc(f.plate || 'المركبة'))+'</div></div>';
+        window.scrollTo({top:0, behavior:'smooth'}); invRecent(i);
+      })
+      .catch(function(e){ b.disabled = false; $('ivMsg').innerHTML = '<div class="msg err">'+esc(e.message)+(isNetErr(e) ? '. ما كتبته باقٍ، اضغط الزر مرة أخرى.' : '')+'</div>'; });
+  };
+}
+function invRecent(i){
+  rpc('imp_inv_recent', {p_inv:i.id}).then(function(rows){
+    if(!$('invRecent')) return;
+    $('invRecent').innerHTML = rows.length ? '<div class="card"><h3>آخر ما جردته</h3><ul class="list">'+rows.map(function(v){
+      return '<li style="cursor:default"><div class="grow"><div class="t">'+invName({plate:v.plate, vin:v.vin, id:v.vehicle_id})+(v.result !== 'ok' ? ' <span class="tag s1">'+INV_RES[v.result]+'</span>' : '')+'</div><div class="s">'
+        + esc([v.make_model, v.color, v.bay ? 'المربع '+v.bay : ''].filter(Boolean).join(' · '))+' · '+fmtDT(v.counted_at)+'</div></div>'
+        + (v.result === 'new' ? '<a class="btn ghost" style="padding:5px 10px" href="#v/'+v.vehicle_id+'">الملف</a>' : '<button class="btn ghost" style="padding:5px 10px" data-undo="'+v.id+'">تراجع</button>')+'</li>'; }).join('')+'</ul></div>' : '';
+    [].forEach.call($('invRecent').querySelectorAll('[data-undo]'), function(b){ b.onclick = function(){
+      if(!window.confirm('إلغاء جرد هذه المركبة؟ البيانات التي عبّأتها في ملفها تبقى.')) return; b.disabled = true;
+      rpc('imp_inv_undo', {p_item:+b.getAttribute('data-undo')}).then(function(){ $('invMine').textContent = Math.max(0, +$('invMine').textContent - 1); invRecent(i); })
+        .catch(function(e){ b.disabled = false; toast(e.message, 5000); }); }; });
+  }).catch(function(){});
+}
+
+/* ---- المركبات المسجلة في الحوش ولم تُجرد: نُقلت أم خرجت؟ ---- */
+function invAnsText(k){ return esc(INV_ANS[k.answer] + (k.to_name ? ': '+k.to_name : '')) + (k.note ? ' — '+esc(k.note) : '') + ' <span class="muted">('+esc(k.by)+')</span>'; }
+function invLeft(V, id){
+  rpc('imp_inv_left', {p_inv:id}).then(function(r){
+    var others = ME.all_sites.filter(function(s){ return s.active && s.code !== r.site; }), q = '', todo = false, lim = 100;
+    function done(){ return r.rows.filter(function(v){ return v.check; }).length; }
+    V.innerHTML = '<div class="card"><a href="#inv" class="muted">→ رجوع</a><h2 style="margin:6px 0">مركبات '+esc(r.site_name)+' التي لم تُجرد</h2>'
+      + (r.rows.length ? '<p>عدد المركبات <b class="mono">'+r.rows.length+'</b>، وأُجيب عن <b class="mono" id="ilN">'+done()+'</b>.</p><p class="muted">تأكد من كل مركبة: هل نُقلت إلى حوش آخر أم خرجت؟ وإن وجدتها في الحوش فصوّرها من شاشة الجرد وستُحذف من هذه القائمة.</p>'
+          + '<div class="row" style="margin-top:10px"><input class="grow" id="ilQ" style="border:1px solid var(--line);border-radius:9px;padding:10px 12px;font-size:16px" placeholder="بحث باللوحة أو الهيكل أو النوع أو المربع"></div>'
+          + '<label class="chk"><input type="checkbox" id="ilT"> التي لم يُجب عنها فقط</label>' : '<div class="msg ok">جُردت كل المركبات المسجلة في الحوش ✓</div>')
+      + '<a class="btn ghost" href="#inv/'+id+'" style="margin-top:6px">📷 العودة إلى التصوير</a></div><div id="ilB"></div>';
+    function row(v){
+      var k = v.check || {}, sug = v.found_site && !v.check;
+      return '<div class="card" data-v="'+v.id+'"><div class="row"><div class="grow"><b>'+invName(v)+'</b><div class="muted">'+esc([v.make_model, v.color, v.bay ? 'المربع '+v.bay : '', v.impound_no ? 'إيواء '+v.impound_no : ''].filter(Boolean).join(' · '))+(v.entry_at ? ' · دخول '+fmtDate(v.entry_at) : '')+'</div></div></div>'
+        + (sug ? '<div class="msg ok" style="margin:8px 0 0">وُجدت في جرد '+esc(v.found_in)+'</div>' : '')
+        + '<div class="row" style="margin-top:8px;gap:6px">'+['moved','exited','unknown'].map(function(a){ return '<button class="btn '+(k.answer === a ? 'ok' : 'ghost')+' grow" style="padding:8px 6px;font-size:14px;min-width:90px" data-a="'+a+'">'+(a === 'moved' ? 'نُقلت' : INV_ANS[a])+'</button>'; }).join('')+'</div>'
+        + '<div class="ilx" style="display:none;margin-top:8px"><div class="field ilto"><label>نُقلت إلى</label><select>'+others.map(function(s){ return '<option value="'+s.code+'"'+(s.code === (k.to_site || v.found_site) ? ' selected' : '')+'>'+esc(s.name)+'</option>'; }).join('')+'</select></div>'
+        + '<div class="field"><label>ملاحظة (اختياري)</label><input class="ilnote" placeholder="مثلاً: تاريخ الخروج أو اسم السائق" value="'+esc(k.note||'')+'"></div><button class="btn" data-save="1" style="width:100%">حفظ</button></div>'
+        + (v.check ? '<p style="margin-top:8px;font-size:14px">✓ '+invAnsText(k)+'</p>' : '')+'</div>';
+    }
+    function draw(){
+      var n = normAr(q), rows = r.rows.filter(function(v){ return (!todo || !v.check) && (!n || normAr([v.plate, v.vin, v.make_model, v.color, v.impound_no, v.bay ? 'المربع '+v.bay : ''].join(' ')).replace(/ /g,'').indexOf(n.replace(/ /g,'')) >= 0); });
+      $('ilB').innerHTML = rows.slice(0, lim).map(row).join('') + (rows.length > lim ? '<button class="btn ghost big" id="ilMore">المزيد ('+(rows.length-lim)+')</button>' : '') + (r.rows.length && !rows.length ? '<div class="card muted">لا توجد مركبات بهذا البحث</div>' : '');
+      if($('ilMore')) $('ilMore').onclick = function(){ lim += 100; draw(); };
+    }
+    if(r.rows.length){ draw(); $('ilQ').oninput = function(){ q = this.value; lim = 100; draw(); }; $('ilT').onchange = function(){ todo = this.checked; lim = 100; draw(); }; }
+    $('ilB').onclick = function(e){
+      var b = e.target.closest('button[data-a],button[data-save]'), box = b && b.closest('[data-v]'); if(!b) return;
+      if(b.hasAttribute('data-a')){
+        box._a = b.getAttribute('data-a');
+        [].forEach.call(box.querySelectorAll('[data-a]'), function(x){ x.className = x.className.replace(/\b(ok|ghost)\b/, x === b ? 'ok' : 'ghost'); });
+        box.querySelector('.ilx').style.display = ''; box.querySelector('.ilto').style.display = box._a === 'moved' ? '' : 'none'; return;
+      }
+      var v = r.rows.filter(function(x){ return x.id === +box.getAttribute('data-v'); })[0], to = box._a === 'moved' ? box.querySelector('select').value : '', note = box.querySelector('.ilnote').value.trim();
+      b.disabled = true;
+      rpc('imp_inv_check', {p_inv:id, p_vehicle:v.id, p_answer:box._a, p_to:to, p_note:note}).then(function(){
+        v.check = {answer:box._a, to_site:to, to_name:to ? SITES[to] : '', note:note, by:ME.name};
+        var d = document.createElement('div'); d.innerHTML = row(v); box.replaceWith(d.firstChild); $('ilN').textContent = done(); toast('✓ حُفظت');
+      }).catch(function(x){ b.disabled = false; toast(x.message, 5000); });
+    };
+  }).catch(function(e){ fail(V, invErr(e)); });
+}
+
+/* ---- النتيجة: الفروقات للمدير والمحاسب ---- */
+function invCsv(name, head, rows){
+  var t = '\ufeff' + [head].concat(rows).map(function(r){ return r.map(function(x){ x = String(x == null ? '' : x); if(/^[=+\-@]/.test(x)) x = "'" + x; return '"'+x.replace(/"/g,'""')+'"'; }).join(','); }).join('\r\n');
+  var a = document.createElement('a'), u = URL.createObjectURL(new Blob([t], {type:'text/csv;charset=utf-8'})); a.href = u; a.download = name + '.csv'; a.click(); setTimeout(function(){ URL.revokeObjectURL(u); }, 5000);
+}
+function invReport(V, id){
+  if(!can('accountant')) return fail(V, new Error('نتيجة الجرد للمدير والمحاسب'));
+  rpc('imp_inv_report', {p_inv:id}).then(function(r){
+    var by = {}; r.items.forEach(function(x){ (by[x.result] = by[x.result] || []).push(x); });
+    var sure = r.missing.filter(function(x){ return x.check; }).length, moveAll = (by.other_site||[]).filter(function(x){ return !x.here_now && x.status !== 7 && x.status !== 3; });
+    var noted = r.items.filter(function(x){ return x.note || x.vin_unread || x.no_plate; });
+    var filled = r.items.filter(function(x){ return Object.keys(x.filled).some(function(k){ return k !== 'bay'; }); }).length;
+    function line(v, extra, btn){ return '<li data-go="'+v.id+'"><div class="grow"><div class="t">'+invName(v)+'</div><div class="s">'+esc([v.make_model, v.color, v.bay ? 'المربع '+v.bay : '', v.impound_no ? 'إيواء '+v.impound_no : ''].filter(Boolean).join(' · '))+'</div>'+(extra ? '<div style="font-size:13.5px">'+extra+'</div>' : '')+'</div>'+(btn||'')+'</li>'; }
+    function sec(key, title, hint, rows, fn, open, extra){
+      if(!rows.length) return '';
+      return '<div class="card"><details'+(open ? ' open' : '')+'><summary>'+title+' ('+rows.length+')</summary><p class="muted" style="margin:6px 0">'+hint+'</p>'+(extra||'')+'<ul class="list" data-list="'+key+'">'+rows.slice(0, 200).map(fn).join('')+'</ul>'+(rows.length > 200 ? '<p class="muted">يظهر أول 200. القائمة الكاملة في ملف الإكسل.</p>' : '')+'</details></div>'; }
+    function mv(site, bay, v){ return '<button class="btn" style="padding:6px 10px;font-size:13px" data-mv="'+v.id+'" data-site="'+site+'" data-bay="'+esc(bay||'')+'">اعتماد النقل إلى '+esc(SITES[site])+'</button>'; }
+    V.innerHTML = '<div class="card"><a href="#inv" class="muted">→ رجوع</a><h2 style="margin:6px 0">نتيجة جرد '+esc(r.site_name)+(r.closed_at ? ' <span class="tag s7">مغلق</span>' : '')+'</h2><p class="muted">فُتح '+fmtDT(r.opened_at)+(r.finished_at ? ' · انتهت الجولة '+fmtDT(r.finished_at)+' ('+esc(r.finished_by)+')' : ' · الجولة مستمرة')+(r.closed_at ? ' · أُغلق '+fmtDT(r.closed_at) : '')+'</p>'
+      + '<div class="row" style="margin-top:8px"><button class="btn ghost" id="irX">⬇ ملف إكسل (CSV)</button>'+(r.closed_at && can() ? '<button class="btn ghost" id="irO">إعادة فتح الجرد</button>' : '')+'</div></div>'
+      + '<div class="stats">'+[[r.expected,'مسجلة في الحوش عند الفتح','total'],[(by.ok||[]).length,'مطابقة',''],[r.missing.length,'لم تُجرد',r.missing.length?'alert':''],[(by.other_site||[]).length+(by.transit||[]).length,'مسجلة في مكان آخر','warn'],[(by.exited||[]).length,'مسجلة أنها خرجت','warn'],[(by['new']||[]).length,'أضيفت من الجرد',''],[filled,'أُكملت بياناتها','']]
+          .map(function(x){ return '<div class="stat '+x[2]+'" style="cursor:default"><div class="n mono">'+x[0]+'</div><div class="l">'+x[1]+'</div></div>'; }).join('')+'</div>'
+      + (r.left ? '<p class="muted" style="margin:0 4px 12px">نُقلت أو خرجت '+r.left+' مركبة بعد فتح الجرد، ولا تُعد ناقصة.</p>' : '')
+      + sec('missing', 'لم تُجرد', 'مسجلة في الحوش ولم يصوّرها أحد. أجاب الحراس عن '+sure+' منها. اعتمد النقل من هنا، وللخروج افتح ملف المركبة.', r.missing, function(v){
+          var k = v.check, to = k && k.answer === 'moved' ? k.to_site : '';
+          return line(v, (k ? invAnsText(k) : '<span class="muted">بانتظار إفادة الحارس</span>')+(v.found_in ? ' <span class="tag s2">وُجدت في جرد '+esc(v.found_in)+'</span>' : ''), to && v.status !== 3 ? mv(to, '', v) : k && k.answer === 'exited' ? '<a class="btn ghost" style="padding:6px 10px;font-size:13px" href="#v/'+v.id+'">تسجيل الخروج</a>' : ''); }, true)
+      + sec('other', 'وُجدت هنا ومسجلة في حوش آخر', 'اعتماد النقل يغيّر موقعها المسجل إلى '+esc(r.site_name)+'.', by.other_site||[], function(v){
+          return line(v, 'كانت مسجلة في '+esc(v.from_name), v.here_now ? '<span class="tag s2">✓ نُقلت</span>' : v.status === 7 || v.status === 3 ? '' : mv(r.site, v.bay || v.old_bay, v)); }, true,
+          moveAll.length > 1 ? '<button class="btn" id="irAll">اعتماد نقل الكل ('+moveAll.length+')</button>' : '')
+      + sec('transit', 'مسجلة في النقل', 'وُجدت في الحوش ولم يُسجَّل استلامها. يستلمها الحارس من «قادمة إليك».', by.transit||[], function(v){ return line(v); }, true)
+      + sec('exited', 'مسجلة أنها خرجت ووُجدت في الحوش', 'افتح الملف لمراجعة تاريخ خروجها.', by.exited||[], function(v){ return line(v, v.exit_at ? 'خرجت '+fmtDate(v.exit_at) : ''); }, true)
+      + sec('new', 'أضيفت من الجرد', 'أُنشئت ملفاتها وهي بانتظار مراجعة مدخل البيانات.', by['new']||[], function(v){ return line(v, 'سجّلها '+esc(v.by)); })
+      + sec('noted', 'ملاحظات الحراس', 'مركبات عليها ملاحظة، أو بلا لوحة، أو رقم هيكلها غير مقروء.', noted, function(v){ return line(v, esc([v.note, v.no_plate ? 'بلا لوحة' : '', v.vin_unread ? 'رقم الهيكل غير مقروء' : ''].filter(Boolean).join(' · '))); })
+      + (r.by_staff.length ? '<div class="card"><h3>عمل الحراس</h3>'+rTable(['الحارس','جرد','كتب الرقم أو صحّحه','أكمل بياناتها'], r.by_staff.map(function(x){ return '<tr><td>'+esc(x.name)+'</td><td class="mono">'+x.n+'</td><td class="mono">'+x.typed+'</td><td class="mono">'+x.filled+'</td></tr>'; }))+'</div>' : '');
+    [].forEach.call(V.querySelectorAll('[data-go]'), function(li){ li.onclick = function(e){ if(!e.target.closest('button,a')) go('#v/'+li.getAttribute('data-go')); }; });
+    [].forEach.call(V.querySelectorAll('[data-mv]'), function(b){ b.onclick = function(){ b.disabled = true;
+      rpc('imp_vehicle_set_location', {p_id:+b.getAttribute('data-mv'), p_site:b.getAttribute('data-site'), p_bay:b.getAttribute('data-bay')}).then(function(){ b.outerHTML = '<span class="tag s2">✓ نُقلت</span>'; })
+        .catch(function(e){ b.disabled = false; toast(e.message, 5000); }); }; });
+    if($('irAll')) $('irAll').onclick = function(){
+      if(!window.confirm('نقل '+moveAll.length+' مركبة إلى '+r.site_name+' في النظام؟')) return;
+      var b = this, bad = 0, n = 0; b.disabled = true;
+      moveAll.reduce(function(pr, v){ return pr.then(function(){ b.textContent = 'جارٍ النقل '+(++n)+' من '+moveAll.length; return rpc('imp_vehicle_set_location', {p_id:v.id, p_site:r.site, p_bay:v.bay || v.old_bay}).catch(function(){ bad++; }); }); }, Promise.resolve())
+        .then(function(){ toast(bad ? 'نُقلت '+(moveAll.length-bad)+' وتعذّر نقل '+bad : '✓ نُقلت كلها', 5000); if($('irAll') === b) invReport(V, id); });
+    };
+    if($('irO')) $('irO').onclick = function(){ rpc('imp_inv_close', {p_inv:id, p_reopen:true}).then(function(){ toast('✓ أُعيد فتح الجرد'); go('#inv'); }).catch(function(e){ toast(e.message, 5000); }); };
+    $('irX').onclick = function(){
+      var base = function(v){ return [v.id, v.plate, v.vin, v.impound_no, v.make_model, v.color, v.bay]; };
+      invCsv('جرد '+r.site_name+' '+r.opened_at.slice(0,10), ['النتيجة','رقم الملف','اللوحة','رقم الهيكل','رقم الإيواء','النوع','اللون','المربع','الموقع المسجل','إفادة الحارس','ملاحظة','جردها'],
+        r.missing.map(function(v){ var k = v.check; return ['لم تُجرد'].concat(base(v), [r.site_name, k ? INV_ANS[k.answer]+(k.to_name ? ': '+k.to_name : '') : '', k ? k.note : '', k ? k.by : '']); })
+          .concat(r.items.map(function(v){ return [INV_RES[v.result]].concat(base(v), [v.from_name||'', '', [v.note, v.no_plate ? 'بلا لوحة' : '', v.vin_unread ? 'رقم الهيكل غير مقروء' : ''].filter(Boolean).join(' · '), v.by]); })));
+    };
+  }).catch(function(e){ fail(V, invErr(e)); });
+}
+
 /* ================= صندوق الانتظار ================= */
 function viewOutbox(V){
   obAll().then(function(all){
@@ -4049,7 +4369,7 @@ function switchRole(){
     if(s.alt_role){ $('switchRole').style.display = 'inline-block'; $('switchRole').textContent = '⇄ التبديل إلى: ' + (ROLE_NAMES[s.alt_role] || s.alt_role); }
     if(s.role === 'driver' && !/^#(acct|daNew|outbox|dq|new|my|iedit)/.test(location.hash)) location.replace('#acct');
     route(); processOutbox();
-    if(s.role !== 'driver') maintRefresh();
+    if(s.role !== 'driver'){ maintRefresh(); invRefresh().catch(function(){}); }  // قبل تنفيذ 074 يبقى تبويب الجرد مخفياً
   }).catch(function(e){
     if(/NO_ACCESS/.test(e.code||'')) showLogin('ليست لك صلاحية في نظام الإيواء بعد');
     else if(/SESSION_EXPIRED/.test(e.code||'')) showLogin('انتهت الجلسة');
