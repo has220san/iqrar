@@ -355,6 +355,19 @@
       font-weight: 600;
     }
 
+    /* ===== DRAFT ===== */
+    .draft-note {
+      background: #e8f5e9;
+      border: 1.5px solid #a5d6a7;
+      border-radius: 9px;
+      padding: 10px 16px;
+      margin-bottom: 16px;
+      font-size: 0.85rem;
+      font-weight: 700;
+      color: #1b5e20;
+    }
+    .draft-note.warn { background: #fff8e8; border-color: var(--accent); color: #5a3a00; }
+
     /* ===== SIGNATURES ===== */
     .signatures-grid {
       display: grid;
@@ -484,7 +497,9 @@
       cursor: pointer;
       white-space: nowrap;
       margin-inline-start: auto;
+      text-decoration: none;
     }
+    .btn-archive + .btn-archive { margin-inline-start: 0; }
     .btn-archive:hover { background: #e0e7ff; }
 
 
@@ -510,7 +525,7 @@
 
     /* ===== PRINT ===== */
     @media print {
-      #loginScreen, .page-header, .actions-bar, .amount-toggle { display: none !important; }
+      #loginScreen, .page-header, .actions-bar, .amount-toggle, .draft-note { display: none !important; }
       body { background: white; }
       .section-card { box-shadow: none; border: 1px solid #ccc; }
     }
@@ -552,6 +567,7 @@
       <h1>مؤسسة علي عبدالله الصميل التجارية</h1>
       <p>لتأجير الونشات وسحب السيارات &nbsp;|&nbsp; نتوسط في بيع وشراء السيارات المصدومة والتالفة</p>
     </div>
+    <a class="btn-archive" href="impound.html" target="_blank" onclick="openSys(event, this, 'sml_impound')">🚗 الإيواء</a>
     <button class="btn-archive" onclick="openArchive()">📁 الأرشيف</button>
     <div class="header-meta">
       <span id="userBadge" style="font-weight:700;color:#fff;">👤</span>
@@ -569,6 +585,9 @@
       <h2>📄 إقرار تنازل عن سيارة</h2>
       <p>جدة — مؤسسة علي عبدالله الصميل التجارية</p>
     </div>
+
+    <!-- حالة المسودة: تُحفظ الكتابة تلقائياً ولا تُمسح إلا بزر المسح -->
+    <div id="draftNote" class="draft-note" role="status" style="display:none;"></div>
 
     <!-- SECTION: بيانات الإقرار -->
     <div class="section-card">
@@ -774,7 +793,7 @@
                 <span id="hint1">وقّع هنا ☝</span>
                 <canvas id="sig1"></canvas>
               </div>
-              <div class="sig-clear" onclick="clearSig(1)">مسح التوقيع</div>
+              <div class="sig-clear" onclick="clearSig(1);draftSave()">مسح التوقيع</div>
             </div>
           </div>
 
@@ -794,7 +813,7 @@
                 <span id="hint2">وقّع هنا ☝</span>
                 <canvas id="sig2"></canvas>
               </div>
-              <div class="sig-clear" onclick="clearSig(2)">مسح التوقيع</div>
+              <div class="sig-clear" onclick="clearSig(2);draftSave()">مسح التوقيع</div>
             </div>
           </div>
 
@@ -851,6 +870,18 @@ const SESSION_KEY = 'sml_session';
 
 let currentUser = null;   // { id, name, role }
 
+/* النظام الآخر يفتح في تبويب مستقل. إن كان مفتوحاً ننتقل إليه دون إعادة تحميله، فلا يضيع ما كُتب فيه */
+window.name = 'sml_iqrar';
+function openSys(e, a, name){
+  var w = window.open('', name);
+  if(!w) return;                       // مُنع الفتح: يعمل الرابط العادي
+  e.preventDefault();
+  var load = false;
+  try { load = w.location.href === 'about:blank' || /home\.html$/.test(w.location.pathname); } catch(x){}
+  if(load) w.location.href = a.href;
+  w.focus();
+}
+
 async function authRpc(fn, args) {
   const res = await fetch(AUTH_URL + '/rest/v1/rpc/' + fn, {
     method: 'POST',
@@ -899,13 +930,15 @@ function sessionExpired() {
 }
 
 function enterApp(user) {
+  // من دخل بعد انتهاء جلسة غيره لا يرى ما كتبه ذلك المستخدم
+  if (resuming && currentUser && currentUser.id !== user.id) resuming = false;
   currentUser = user;
   document.getElementById('loginScreen').style.display = 'none';
   document.getElementById('appScreen').style.display = 'block';
   const badge = document.getElementById('userBadge');
   if (badge) badge.textContent = '👤 ' + user.name + ' · ' + user.role;
   if (resuming) resuming = false;
-  else initAll();
+  else { resetForm(); draftRestore(); }
 }
 
 async function doLogin() {
@@ -937,6 +970,7 @@ async function doLogin() {
 }
 
 async function doLogout() {
+  if (!confirm('الخروج يشمل كل الأنظمة، ومنها الإيواء. هل تريد الخروج؟')) return;
   let token = null;
   try { token = localStorage.getItem(SESSION_KEY); localStorage.removeItem(SESSION_KEY); } catch (e) {}
   if (token) { try { await authRpc('app_logout', { p_token: token }); } catch (e) {} }
@@ -1080,8 +1114,10 @@ function initSig(id) {
     ctx.beginPath(); ctx.moveTo(lx,ly); ctx.lineTo(p.x,p.y); ctx.stroke();
     lx=p.x; ly=p.y;
   }
-  function end(e) { e.preventDefault(); drawing=false; sigData[id]=canvas.toDataURL(); }
+  function end(e) { e.preventDefault(); drawing=false; sigData[id]=canvas.toDataURL(); draftSave(); }
 
+  if (canvas.dataset.bound) return;   // تُربط الأحداث مرة واحدة فقط
+  canvas.dataset.bound = '1';
   canvas.addEventListener('mousedown', start);
   canvas.addEventListener('mousemove', move);
   canvas.addEventListener('mouseup', end);
@@ -1254,13 +1290,8 @@ async function iqRpc(fn, args) {
   throw new Error(msg === 'NO_ACCESS' ? NO_ACCESS_MSG : msg);
 }
 
-// ===== حفظ الإقرار =====
-async function saveAll() {
-  const d = getData();
-  const btn = document.getElementById('saveBtn');
-  btn.disabled = true;
-
-  const record = {
+function formRecord(d) {
+  return {
     snd: d.snd, date: d.date,
     m_name: d.m_name, m_nat: d.m_nat, m_id: d.m_id, m_iddate: d.m_iddate, m_src: d.m_src, m_mob: d.m_mob,
     car_type: d.car_type, car_model: d.car_model, car_color: d.car_color,
@@ -1272,6 +1303,83 @@ async function saveAll() {
     sig1: sigData[1] || '', sig2: sigData[2] || '',
     est_role: d.est_role, notes: d.notes
   };
+}
+
+// ===== المسودة =====
+// كل ما يُكتب يُحفظ فوراً في هذا الجهاز باسم المستخدم، ولا يُمسح إلا بزر «مسح».
+// مسودة الإقرار الجديد منفصلة عن مسودة التعديل، فلا يضيع إقرار لم يكتمل عند فتح غيره من الأرشيف.
+let savedSnap = '';   // آخر نسخة حُفظت في الأرشيف، لمعرفة هل تغيّر شيء بعدها
+
+function draftKey(kind) { return 'iq_draft:' + kind + ':' + currentUser.id; }
+
+function draftRead(kind) {
+  try { return JSON.parse(localStorage.getItem(draftKey(kind)) || 'null'); } catch (e) { return null; }
+}
+
+function draftDrop(kind) {
+  try { localStorage.removeItem(draftKey(kind)); } catch (e) {}
+}
+
+// التاريخ ورقم السند يُعبّآن تلقائياً، فلا يُعدّ النموذج مكتوباً بهما وحدهما
+function formIsEmpty(rec) {
+  return Object.keys(rec).every(k => ['snd', 'date', 'amount_words'].includes(k) || !rec[k] ||
+    (k === 'amount_type' && rec[k] === 'tanazul') || (k === 'est_role' && rec[k] === 'seller'));
+}
+
+function draftNote(msg, warn) {
+  const el = document.getElementById('draftNote');
+  el.textContent = msg;
+  el.classList.toggle('warn', !!warn);
+  el.style.display = msg ? 'block' : 'none';
+}
+
+function draftSave() {
+  if (!currentUser) return;
+  const kind = editingId ? 'edit' : 'new';
+  const rec = formRecord(getData());
+  if (!editingId && formIsEmpty(rec)) { draftDrop(kind); draftNote(''); return; }
+  try {
+    localStorage.setItem(draftKey(kind), JSON.stringify({ rec, editingId, lastSavedId, savedSnap }));
+  } catch (e) {
+    draftNote('⚠️ تعذّر حفظ ما كتبته على هذا الجهاز. لا تغلق الصفحة قبل حفظ الإقرار.', true);
+    return;
+  }
+  if (savedSnap && JSON.stringify(rec) === savedSnap) draftNote('✅ محفوظ في الأرشيف. لبدء إقرار جديد اضغط «مسح».');
+  else if (savedSnap) draftNote('📝 تغييراتك محفوظة على هذا الجهاز، ولم تُحفظ في الأرشيف بعد.');
+  else draftNote('📝 ما كتبته محفوظ على هذا الجهاز، ولم يُحفظ في الأرشيف بعد.');
+}
+
+function draftRestore() {
+  const dr = draftRead('edit') || draftRead('new');
+  if (!dr || !dr.rec) return false;
+  editingId = dr.editingId || null;
+  lastSavedId = dr.lastSavedId || null;
+  savedSnap = dr.savedSnap || '';
+  rowToForm(dr.rec);
+  if (editingId) document.getElementById('saveBtn').textContent = '💾 حفظ التعديلات';
+  if (lastSavedId) showApprovalOption(lastSavedId, getData());
+  if (savedSnap && JSON.stringify(dr.rec) === savedSnap) draftNote('✅ محفوظ في الأرشيف. لبدء إقرار جديد اضغط «مسح».');
+  else draftNote(editingId
+    ? '📝 استُرجعت تعديلاتك على إقرار من الأرشيف، ولم تُحفظ بعد.'
+    : '📝 استُرجع ما كتبته سابقاً، ولم يُحفظ في الأرشيف بعد.');
+  return true;
+}
+
+['input', 'change'].forEach(ev =>
+  document.querySelector('#appScreen .container').addEventListener(ev, draftSave));
+
+// ===== حفظ الإقرار =====
+async function saveAll() {
+  const d = getData();
+  const record = formRecord(d);
+  const snap = JSON.stringify(record);
+  if (lastSavedId && snap === savedSnap) {
+    showToast('✅ هذا الإقرار محفوظ في الأرشيف ولم يتغير');
+    setTimeout(hideToast, 4000);
+    return;
+  }
+  const btn = document.getElementById('saveBtn');
+  btn.disabled = true;
 
   try {
     let savedId = editingId;
@@ -1288,6 +1396,8 @@ async function saveAll() {
     // اعرض خيار رابط موافقة المشتري
     if (savedId) {
       lastSavedId = savedId;
+      savedSnap = snap;
+      draftSave();
       showApprovalOption(savedId, d);
     }
   } catch(e) {
@@ -1445,6 +1555,11 @@ async function deleteIqrar(id) {
   try {
     await iqRpc('iq_delete', { p_id: id });
     archiveCache = archiveCache.filter(r => r.id !== id);
+    if (id === lastSavedId && !editingId) {   // حُذف من الأرشيف وبقي في النموذج: يمكن حفظه من جديد
+      lastSavedId = null; savedSnap = '';
+      document.getElementById('approvalBox').style.display = 'none';
+      draftSave();
+    }
     applyScopeAndRender();
     showToast('🗑 تم حذف الإقرار');
     setTimeout(hideToast, 2500);
@@ -1542,8 +1657,14 @@ function rowToForm(row) {
 function editIqrar(id) {
   const row = archiveCache.find(r => r.id === id);
   if (!row) return;
+  const cur = JSON.stringify(formRecord(getData()));
+  if (editingId && cur !== savedSnap &&
+      !confirm('عندك تعديلات لم تُحفظ على إقرار آخر، وفتح هذا الإقرار يستبدلها. هل تريد المتابعة؟')) return;
+  resetForm();
   editingId = id;
   rowToForm(row);
+  savedSnap = JSON.stringify(formRecord(getData()));   // لم يتغير شيء بعد
+  draftDrop('edit');
   closeArchive();
   window.scrollTo({ top: 0, behavior: 'smooth' });
   document.getElementById('saveBtn').textContent = '💾 حفظ التعديلات';
@@ -1581,8 +1702,19 @@ function printIqrar(id) {
    CLEAR ALL
    ============================================================ */
 function clearAll() {
-  if (!confirm('هل أنت متأكد من مسح جميع البيانات؟')) return;
-  document.querySelectorAll('input[type=text], input[type=tel], input[type=number], input[type=date]').forEach(el => {
+  if (!confirm(editingId
+    ? 'هل تريد مسح النموذج؟ التعديلات التي لم تحفظها ستضيع، والإقرار المحفوظ في الأرشيف يبقى كما هو.'
+    : 'هل أنت متأكد من مسح جميع البيانات؟')) return;
+  draftDrop(editingId ? 'edit' : 'new');
+  const wasEditing = !!editingId;
+  resetForm();
+  // بعد الانتهاء من التعديل يرجع الإقرار الجديد الذي لم يكتمل، إن وُجد
+  if (wasEditing) draftRestore();
+}
+
+// يفرّغ النموذج على الشاشة فقط، ولا يمس المسودة المحفوظة
+function resetForm() {
+  document.querySelectorAll('#appScreen input[type=text], input[type=tel], input[type=number], input[type=date]').forEach(el => {
     if (!el.readOnly) el.value = '';
   });
   document.getElementById('f_amount_words').textContent = '— تنازل بدون مقابل مادي —';
@@ -1590,11 +1722,14 @@ function clearAll() {
   document.getElementById('amountInputWrap').style.display = 'none';
   document.querySelectorAll('input[name="purpose"]').forEach(r => r.checked = false);
   [1,2,3].forEach(i => document.getElementById('p'+i)?.classList.remove('selected'));
+  selectPurpose();
   document.getElementById('f_notes').value = '';
   document.querySelector('input[name="estRole"][value="seller"]').checked = true;
   clearSig(1); clearSig(2);
   editingId = null;
   lastSavedId = null;
+  savedSnap = '';
+  draftNote('');
   document.getElementById('saveBtn').textContent = '💾 حفظ الإقرار';
   const ab = document.getElementById('approvalBox');
   if (ab) { ab.style.display = 'none'; ab.innerHTML = ''; }
