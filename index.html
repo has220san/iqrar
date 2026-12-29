@@ -497,7 +497,9 @@
       cursor: pointer;
       white-space: nowrap;
       margin-inline-start: auto;
+      text-decoration: none;
     }
+    .btn-archive + .btn-archive { margin-inline-start: 0; }
     .btn-archive:hover { background: #e0e7ff; }
 
 
@@ -565,6 +567,7 @@
       <h1>مؤسسة علي عبدالله الصميل التجارية</h1>
       <p>لتأجير الونشات وسحب السيارات &nbsp;|&nbsp; نتوسط في بيع وشراء السيارات المصدومة والتالفة</p>
     </div>
+    <a class="btn-archive" href="impound.html" target="_blank" onclick="openSys(event, this, 'sml_impound')">🚗 الإيواء</a>
     <button class="btn-archive" onclick="openArchive()">📁 الأرشيف</button>
     <div class="header-meta">
       <span id="userBadge" style="font-weight:700;color:#fff;">👤</span>
@@ -867,6 +870,18 @@ const SESSION_KEY = 'sml_session';
 
 let currentUser = null;   // { id, name, role }
 
+/* النظام الآخر يفتح في تبويب مستقل. إن كان مفتوحاً ننتقل إليه دون إعادة تحميله، فلا يضيع ما كُتب فيه */
+window.name = 'sml_iqrar';
+function openSys(e, a, name){
+  var w = window.open('', name);
+  if(!w) return;                       // مُنع الفتح: يعمل الرابط العادي
+  e.preventDefault();
+  var load = false;
+  try { load = w.location.href === 'about:blank' || /home\.html$/.test(w.location.pathname); } catch(x){}
+  if(load) w.location.href = a.href;
+  w.focus();
+}
+
 async function authRpc(fn, args) {
   const res = await fetch(AUTH_URL + '/rest/v1/rpc/' + fn, {
     method: 'POST',
@@ -955,6 +970,7 @@ async function doLogin() {
 }
 
 async function doLogout() {
+  if (!confirm('الخروج يشمل كل الأنظمة، ومنها الإيواء. هل تريد الخروج؟')) return;
   let token = null;
   try { token = localStorage.getItem(SESSION_KEY); localStorage.removeItem(SESSION_KEY); } catch (e) {}
   if (token) { try { await authRpc('app_logout', { p_token: token }); } catch (e) {} }

@@ -268,6 +268,7 @@ table.qt td:nth-child(2){text-align:right}
   <span class="sp"></span>
   <button class="outbox" id="outboxBtn" onclick="go('#outbox')"></button>
   <span class="who" id="whoName"></span>
+  <a id="iqLink" href="index.html" target="_blank" style="display:none" onclick="openSys(event, this, 'sml_iqrar')">📄 إقرارات التنازل</a>
   <a href="home.html">الرئيسية</a>
 </div>
 <nav class="tabs" id="tabs"></nav>
@@ -4496,6 +4497,24 @@ function switchRole(){
   rpc('imp_switch_role').then(function(){ location.hash = ''; location.reload(); })
     .catch(function(e){ btn.disabled = false; alert(e.message); });
 }
+/* النظام الآخر يفتح في تبويب مستقل. إن كان مفتوحاً ننتقل إليه دون إعادة تحميله، فلا يضيع ما كُتب فيه */
+window.name = 'sml_impound';
+function openSys(e, a, name){
+  var w = window.open('', name);
+  if(!w) return;                       // مُنع الفتح: يعمل الرابط العادي
+  e.preventDefault();
+  var load = false;
+  try { load = w.location.href === 'about:blank' || /home\.html$/.test(w.location.pathname); } catch(x){}
+  if(load) w.location.href = a.href;
+  w.focus();
+}
+/* دخول جديد من تبويب آخر (التنازل أو الرئيسية): نكمل بالجلسة الجديدة دون الخروج من الإيواء، ما دام المستخدم نفسه */
+window.addEventListener('storage', function(e){
+  if(e.key !== SESSION_KEY || !e.newValue || e.newValue === token) return;
+  if(!ME){ location.reload(); return; }
+  portalUser(e.newValue).then(function(u){ if(ME && u && String(u.username||'').toLowerCase() === String(ME.username||'').toLowerCase()) token = e.newValue; }).catch(function(){});
+});
+function portalUser(t){ return rpc('app_verify', {p_token: t}).then(function(r){ return r && r.ok ? r : null; }); }
 (function start(){
   try { token = localStorage.getItem(SESSION_KEY); } catch(e){}
   if(!token){ showLogin(); return; }
@@ -4504,6 +4523,8 @@ function switchRole(){
     $('whoName').textContent = s.name; $('roleName').textContent = ROLE_NAMES[s.role] || s.role;
     if(s.alt_role){ $('switchRole').style.display = 'inline-block'; $('switchRole').textContent = '⇄ التبديل إلى: ' + (ROLE_NAMES[s.alt_role] || s.alt_role); }
     if(s.role === 'driver' && !/^#(acct|daNew|outbox|dq|new|my|iedit)/.test(location.hash)) location.replace('#acct');
+    // حسابات «الإيواء فقط» لا تفتح الإقرارات
+    portalUser(token).then(function(u){ if(u && u.role !== 'impound') $('iqLink').style.display = ''; }).catch(function(){});
     route(); processOutbox();
     if(s.role !== 'driver'){ maintRefresh(); invRefresh().catch(function(){}); }  // قبل تنفيذ 074 يبقى تبويب الجرد مخفياً
   }).catch(function(e){
