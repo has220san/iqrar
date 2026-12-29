@@ -1132,7 +1132,7 @@ function renderVehicle(V, v){
   var docView = canEdit && !v.photos_hidden && main.length;
   if(docView) h += '<div class="dewrap">' + docViewer(main) + '<div class="card">';
   else h += '<div class="grid2">' + (v.photos_hidden ? '<div class="card"><h3>الصور</h3><div class="muted">الصور غير متاحة لدور الاستقبال.</div></div>'
-    : main.length || v.site !== 'archive' ? '<div class="card"' + (main.length ? '' : ' id="arcMain"') + '><h3>الصور</h3>' + photoGrid(main) + '</div>' : '') + '<div class="card">';
+    : main.length || (v.site !== 'archive' && !arc.length) ? '<div class="card"' + (main.length ? '' : ' id="arcMain"') + '><h3>الصور</h3>' + photoGrid(main) + '</div>' : '') + '<div class="card">';
   if(canEdit) h += editForm(v);
   else h += (waitGuard && can('data_entry','accountant') ? '<div class="msg warn" style="margin-bottom:10px">سجّلها السائق وهي بانتظار مطابقة الحارس. تظهر لك للمراجعة بعد أن يطابقها الحارس.</div>' : '') + '<h3>البيانات</h3><dl class="kv">'
     + kv('رقم الإيواء', v.impound_no, true) + kv('الملصق', v.tag_no ? tagLabel(v.tag_no) : '', true) + kv('اللوحة', v.plate) + kv('رقم الهيكل', v.vin, true)
