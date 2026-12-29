@@ -1070,7 +1070,7 @@ function renderVehicle(V, v){
   var docView = canEdit && !v.photos_hidden && main.length;
   if(docView) h += '<div class="dewrap">' + docViewer(main) + '<div class="card">';
   else h += '<div class="grid2">' + (v.photos_hidden ? '<div class="card"><h3>الصور</h3><div class="muted">الصور غير متاحة لدور الاستقبال.</div></div>'
-    : main.length || v.site !== 'archive' ? '<div class="card"><h3>الصور</h3>' + photoGrid(main) + '</div>' : '') + '<div class="card">';
+    : main.length || v.site !== 'archive' ? '<div class="card"' + (main.length ? '' : ' id="arcMain"') + '><h3>الصور</h3>' + photoGrid(main) + '</div>' : '') + '<div class="card">';
   if(canEdit) h += editForm(v);
   else h += (waitGuard && can('data_entry','accountant') ? '<div class="msg warn" style="margin-bottom:10px">سجّلها السائق وهي بانتظار مطابقة الحارس. تظهر لك للمراجعة بعد أن يطابقها الحارس.</div>' : '') + '<h3>البيانات</h3><dl class="kv">'
     + kv('رقم الإيواء', v.impound_no, true) + kv('الملصق', v.tag_no ? tagLabel(v.tag_no) : '', true) + kv('اللوحة', v.plate) + kv('رقم الهيكل', v.vin, true)
@@ -1101,6 +1101,7 @@ function renderVehicle(V, v){
   if(arc.length){
     h += '<div class="card"><h3>صور الأرشيف القديم ('+arc.length+')</h3><p class="muted" style="margin-bottom:8px">محفوظة في Google Drive. تظهر لمن شوركت معه مجلدات الأرشيف، وتفتح في الدرايف عند الضغط.</p>' + photoGrid(arc) + '</div>';
   }
+  if(can('data_entry','accountant') && v.site !== 'archive') h += '<div id="arcBox"></div>';
   if(can('guard','dhahban') && atSite && inside){
     h += '<div class="card"><h3>نقل إلى موقع آخر</h3><div id="trBox"><button class="btn amber" id="trOpen">نقل المركبة</button></div></div>';
   }
@@ -1135,6 +1136,7 @@ function renderVehicle(V, v){
   if($('locOpen')) $('locOpen').onclick = function(){ openLocEdit(v); };
   if($('relCard')) releaseCard(v);
   if($('iqBox')) vehicleIqrars(v);
+  if($('arcBox')) vehicleArchive(v);
   vehicleVouchers(v);
 }
 /* تعديل صور المركبة: المحاسب والمدير في أي حالة قبل الخروج (058) */
@@ -2654,6 +2656,23 @@ function viewWaiver(V, p){
     V.innerHTML = '<div class="row noprint" style="margin-bottom:10px"><a class="btn ghost" href="#v/'+(r.vehicle_id||vid)+'">→ ملف المركبة</a><span class="grow"></span>'
       + '<button class="btn" onclick="window.print()">طباعة</button></div><div class="card">' + waiverDoc(r) + '</div>';
   }).catch(function(e){ fail(V,e); });
+}
+
+/* ---- صور أرشيف الدرايف للوحة أو الهيكل نفسه، داخل ملف المركبة الحالية (077) ---- */
+function vehicleArchive(v){
+  rpc('imp_vehicle_archive_photos', {p_vehicle:v.id}).then(function(rows){
+    var box = $('arcBox'); if(!box || !rows.length) return;
+    var top = rows.slice(0, 12), more = rows.slice(12);
+    var html = '<h3>صور المركبة من الدرايف ('+rows.length+')</h3>'
+      + '<p class="muted" style="margin-bottom:8px">من الأرشيف القديم للوحة أو رقم الهيكل نفسه. تظهر لمن له صلاحية على مجلد الدرايف، وتفتح فيه عند الضغط.</p>'
+      + photoGrid(top)
+      + (more.length ? '<details style="margin-top:10px"><summary>بقية الصور ('+more.length+')</summary><div style="margin-top:10px">'+photoGrid(more)+'</div></details>' : '');
+    // مركبة بلا صور في النظام: تظهر صور الدرايف مكان «لا توجد صور»
+    if($('arcMain')) $('arcMain').innerHTML = html; else box.innerHTML = '<div class="card">' + html + '</div>';
+  }).catch(function(e){
+    if(/Could not find the function/i.test(e.code||'')) return;   // لم يُنفَّذ 077 بعد
+    if($('arcBox')) $('arcBox').innerHTML = '<div class="card"><h3>صور المركبة من الدرايف</h3><div class="msg err">'+esc(e.message)+'</div></div>';
+  });
 }
 
 /* ---- نسخة إقرار التنازل في ملف المركبة: تُحفظ تلقائياً من صفحة التنازلات (066) ---- */
