@@ -40,6 +40,7 @@ from public.imp_archive_files f
 join public.imp_vehicles v on v.impound_no <> '' and v.impound_no = any (
        select (regexp_matches(f.name, '(\d{4,6})', 'g'))[1])
 where public.imp_plate_from_name(f.name) = ''
+  and f.name !~* '^[0-9a-f]{8}-[0-9a-f]{4}-'   -- أسماء عشوائية: أرقامها ليست رقم إيواء
   and not exists (select 1 from public.imp_photos ph where ph.drive_id = f.file_id)
 order by f.file_id, v.id desc;
 
