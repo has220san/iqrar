@@ -2537,8 +2537,7 @@ function bindInvRows(box){ Array.prototype.forEach.call(box.querySelectorAll('[d
 function viewInvoices(V){
   if(!can('accountant')){ V.innerHTML = '<div class="msg err">الفواتير للمحاسب والمدير فقط.</div>'; return; }
   var qs = new URLSearchParams((location.hash.split('?')[1])||''), q = qs.get('q')||'', from = qs.get('from')||'', to = qs.get('to')||'', off = 0;
-  V.innerHTML = '<div class="card"><div class="row"><h2 class="grow" style="margin:0">الفواتير</h2>'
-    + (ME.role === 'manager' ? '<button class="btn ghost" id="ivSync">سحب الفواتير السابقة</button>' : '') + '</div><div id="ivMsg"></div>'
+  V.innerHTML = '<div class="card"><div class="row"><h2 class="grow" style="margin:0">الفواتير</h2></div>'
     + '<div class="field" style="margin-top:10px"><input id="ivQ" value="'+esc(q)+'" placeholder="رقم الفاتورة أو اللوحة أو العميل أو الجوال"></div>'
     + '<div class="row"><div class="field grow"><label>من تاريخ</label><input id="ivF" type="date" value="'+esc(from)+'"></div>'
     + '<div class="field grow"><label>إلى تاريخ</label><input id="ivT" type="date" value="'+esc(to)+'"></div><button class="btn" id="ivGo">بحث</button></div>'
@@ -2549,23 +2548,13 @@ function viewInvoices(V){
     return rpc('imp_invoices', {p_q:q, p_from:from||null, p_to:to||null, p_limit:100, p_offset:off}).then(function(d){
       if(!$('ivL')) return;
       $('ivSum').innerHTML = 'عدد الفواتير: <b class="mono">'+d.count+'</b> · الإجمالي: <b class="mono">'+money(d.sum)+'</b> ر.س'
-        + (d.unlinked ? ' · بلا ملف مركبة: <b class="mono">'+d.unlinked+'</b>' : '')
-        + '<br>' + (d.last_sync ? 'آخر سحب للفواتير السابقة: '+fmtDT(d.last_sync) : 'لم تُسحب الفواتير السابقة بعد');
+        + (d.unlinked ? ' · بلا ملف مركبة: <b class="mono">'+d.unlinked+'</b>' : '');
       $('ivL').insertAdjacentHTML('beforeend', d.rows.map(invRow).join('')); bindInvRows($('ivL'));
       off += d.rows.length;
       $('ivMore').innerHTML = !d.count ? 'لا توجد فواتير مطابقة' : off < d.count ? '<button class="btn ghost" id="ivNext">عرض المزيد</button>' : '';
       if($('ivNext')) $('ivNext').onclick = function(){ this.disabled = true; load(); };
     }).catch(function(e){ if($('ivMore')) fail($('ivMore'), e); });
   }
-  if($('ivSync')) $('ivSync').onclick = function(){
-    var b = this; b.disabled = true; $('ivMsg').innerHTML = '<div class="msg warn">جارٍ سحب الفواتير من جدول النقليات…</div>';
-    fetchT(NQ_URL, {method:'POST', body: JSON.stringify({action:'impound_archive_sync', token:token})}, 300000, function(r){ return r.text(); }).then(function(t){
-      var j = null; try{ j = JSON.parse(t); }catch(e){}
-      if(!j) throw new Error('لم يرد نظام الفواتير رداً صحيحاً. تأكد من نشر النسخة الجديدة');
-      if(!j.ok) throw new Error(/عملية غير معروفة/.test(j.error||'') ? 'حدّث ملف ImpoundInvoice في Apps Script وانشر نسخة جديدة أولاً' : friendly(j.error||'تعذّر السحب'));
-      HEAD = null; toast('✓ سُحبت '+j.saved+' فاتورة', 4000); viewInvoices(V);
-    }).catch(function(e){ b.disabled = false; $('ivMsg').innerHTML = '<div class="msg err">'+esc(e.message)+'</div>'; });
-  };
   load();
 }
 function viewNqInvoice(V, p){
