@@ -2969,8 +2969,8 @@ function hashArgs(){ var q = (location.hash.split('?')[1]||''), o = {}; q.split(
 /* قائمة السائقين وأرصدتهم + ما ينتظر المراجعة (المحاسب والمدير) */
 function viewAccounts(V){
   V.innerHTML = '<div class="center muted">جارٍ التحميل…</div>';
-  Promise.all([rpc('imp_da_summary'), rpc('imp_da_pending')]).then(function(x){
-    var rows = x[0], pend = x[1];
+  Promise.all([rpc('imp_da_summary'), rpc('imp_da_pending'), ME.role === 'manager' ? truckReports() : {}]).then(function(x){
+    var rows = x[0], pend = x[1], rep = x[2];
     var owed = rows.reduce(function(a,r){ return a + (r.balance > 0 ? +r.balance : 0); }, 0);
     var due  = rows.reduce(function(a,r){ return a + (r.balance < 0 ? -r.balance : 0); }, 0);
     var waiting = pend.filter(function(e){ return e.status==='pending'; }), checks = pend.filter(function(e){ return e.status!=='pending'; });
@@ -2978,7 +2978,7 @@ function viewAccounts(V){
       + '<div class="stat total"><div class="n mono">'+money(owed)+'</div><div class="l">مستحق للسائقين (له)</div></div>'
       + '<div class="stat"><div class="n mono">'+money(due)+'</div><div class="l">على السائقين (عليه)</div></div>'
       + '<div class="stat '+(waiting.length?'warn':'')+'"><div class="n mono">'+waiting.length+'</div><div class="l">بانتظار المراجعة</div></div></div>'
-      + (waiting.length ? '<div class="card"><h2>بانتظار المراجعة</h2>' + daReviewList(waiting) + '</div>' : '')
+      + (waiting.length ? '<div class="card"><h2>بانتظار المراجعة</h2>' + daReviewList(waiting, rep) + '</div>' : '')
       + '<div class="card"><h2>السائقون</h2><table class="t"><tr><th>السائق</th><th>الرصيد</th><th>بانتظار</th><th>آخر حركة</th><th>حساب الدخول</th></tr>'
       + rows.map(function(r){ return '<tr style="cursor:pointer" onclick="go(\'#acct/'+r.id+'\')"><td><b>'+esc(r.name)+'</b></td>'
           + '<td class="mono" style="color:'+(r.balance<0?'var(--danger)':'var(--ok)')+'">'+money(Math.abs(r.balance))+' <span class="muted">'+balWord(r.balance)+'</span></td>'
@@ -2988,7 +2988,7 @@ function viewAccounts(V){
       + (checks.length ? '<div class="card"><details><summary>قيود من كشف الإكسل تحتاج تدقيق ('+checks.length+')</summary>' + daReviewList(checks) + '</details></div>' : '');
   }).catch(function(e){ fail(V,e); });
 }
-function daReviewList(list){
+function daReviewList(list, rep){
   return '<ul class="list">' + list.map(function(e){
     var amt = +e.credit || +e.debit, isExp = e.kind === 'expense' && !(+e.debit), waitPre = e.is_maint && !e.pre_at;
     var pct = e.is_maint ? (+e.driver_bear_pct || 0) : 0;
@@ -3004,6 +3004,7 @@ function daReviewList(list){
                 + (isExp && pct ? '<span class="muted" style="font-size:13px" data-pct="'+pct+'" id="rp'+e.id+'">تحمّل السائق '+pct+'% · <span id="rn'+e.id+'">'+daNetText(amt, pct)+'</span></span>' : '')
                 + '<button class="btn ok" onclick="daReview('+e.id+',\'approve\')">اعتماد</button><button class="btn ghost" onclick="daReview('+e.id+',\'reject\')">رفض</button>')
           : '<button class="btn ghost" onclick="daReview('+e.id+',\'checked\')">تم التدقيق</button><button class="btn ghost" onclick="go(\'#acct/'+e.driver_id+'?m='+e.entry_date.slice(0,7)+'\')">فتح الكشف</button>')
+      + (rep && rep[e.id] ? '<div style="flex-basis:100%">' + truckReport(rep[e.id], e.driver_name, false) + '</div>' : '')
       + '</li>'; }).join('') + '</ul>';
 }
 function daDesc(e){
@@ -3045,6 +3046,28 @@ function daBearLine(e){
   return '<div class="s muted">قيمة الفاتورة <span class="mono">'+money(e.gross)+'</span> · تحمّل السائق <span class="mono">'+(+e.bear_pct)+'%</span> (<span class="mono">'+money(e.gross - e.credit)+'</span>)</div>';
 }
 
+/* تقرير مركبة السائق عند مراجعة فاتورته: آخر الصيانة وآخر تعبئات الوقود والإجمالي (080). قبل تنفيذ 080 لا يظهر شيء */
+function truckReports(){ return rpc('imp_da_truck_reports').catch(function(){ return {}; }); }
+function truckReport(r, name, open){
+  if(!r) return '';
+  if(!r.last_date) return '<div class="muted" style="margin-top:8px;font-size:13px">تقرير المركبة: لا توجد فواتير سابقة معتمدة للسائق '+esc(name)+'</div>';
+  function line(label, total, n){ return kv(label, money(total) + ' ريال (' + n + ' فاتورة)'); }
+  function list(title, rows, none){
+    return '<h3 style="margin:12px 0 4px;font-size:14px">'+title+'</h3>' + (rows.length
+      ? '<div style="overflow-x:auto"><table class="t"><tr><th>التاريخ</th><th>البيان</th><th>المبلغ</th></tr>' + rows.map(function(e){
+          return '<tr><td class="mono" style="white-space:nowrap">'+esc(e.date)+'</td><td>'+esc([e.description, e.vendor].filter(Boolean).join(' · ')||'—')
+            + (e.cat === 'mixed' ? ' <span class="tag">ديزل مع صيانة</span>' : '') + (e.status === 'pending' ? ' <span class="tag s1">بانتظار أمين الصندوق</span>' : '')
+            + '</td><td class="mono">'+money(e.amount)+'</td></tr>'; }).join('') + '</table></div>'
+      : '<div class="muted" style="font-size:13px">'+none+'</div>');
+  }
+  return '<details class="truckRep"'+(open?' open':'')+' style="margin-top:10px;background:var(--wash);border-radius:9px;padding:6px 12px 10px"><summary>تقرير مركبة السائق '+esc(name)+' · إجمالي الصيانة <span class="mono">'+money(r.maint_total)+'</span> ريال'+(r.mixed_count ? '، و<span class="mono">'+money(r.mixed_total)+'</span> ريال ديزل مع صيانة' : '')+'</summary>'
+    + '<div class="muted" style="font-size:13px;margin-bottom:6px">من <span class="mono">'+esc(r.first_date)+'</span> حتى آخر فاتورة <span class="mono">'+esc(r.last_date)+'</span>، بدون هذه الفاتورة</div>'
+    + '<dl class="kv">' + line('إجمالي الصيانة', r.maint_total, r.maint_count) + line('إجمالي الديزل والبنزين', r.fuel_total, r.fuel_count)
+    + (r.mixed_count ? line('فواتير ديزل مع صيانة', r.mixed_total, r.mixed_count) : '') + (r.other_count ? line('أخرى', r.other_total, r.other_count) : '') + '</dl>'
+    + (r.mixed_count ? '<div class="muted" style="font-size:13px;margin-top:4px">فواتير «ديزل مع صيانة» مسجّلة بمبلغ واحد، فلا تدخل في إجمالي الصيانة.</div>' : '')
+    + list('آخر عمليات الصيانة', r.maint, 'لا توجد صيانة مسجلة') + list('آخر تعبئات الديزل أو البنزين', r.fuel, 'لا توجد تعبئة مسجلة') + '</details>';
+}
+
 /* ===== فواتير الصيانة: الاعتماد الأولي (مراجع الصيانة) قبل أمين الصندوق ===== */
 function maintRefresh(){
   return rpc('imp_maint_me').then(function(m){
@@ -3055,8 +3078,8 @@ function maintRefresh(){
 }
 function viewMaint(V){
   V.innerHTML = '<div class="center muted">جارٍ التحميل…</div>';
-  Promise.all([rpc('imp_da_maint_queue'), rpc('imp_maint_drivers').catch(function(){ return []; })]).then(function(x){
-    var q = x[0], drv = x[1];
+  Promise.all([rpc('imp_da_maint_queue'), rpc('imp_maint_drivers').catch(function(){ return []; }), truckReports()]).then(function(x){
+    var q = x[0], drv = x[1], rep = x[2];
     ME.maint = true; ME.maintN = q.pending.length; tabs();
     var card = function(e){
       return '<li style="cursor:default;flex-wrap:wrap;align-items:flex-start"><div class="grow"><div class="t">'+esc(e.driver_name)+' · <span class="mono">'+money(e.credit)+'</span> ريال</div>'
@@ -3069,6 +3092,7 @@ function viewMaint(V){
         + (e.photos && e.photos.length ? '<div class="photos" style="margin-top:8px">' + e.photos.map(function(p, i){
             return '<div class="ph" style="cursor:zoom-in" data-path="'+esc(p)+'" onclick="maintPhoto(this)"><img alt="صورة الفاتورة" data-path="'+esc(p)+'"><span>صورة الفاتورة'+(e.photos.length>1?' '+(i+1):'')+'</span></div>'; }).join('') + '</div>'
           : '<div class="msg warn" style="margin-top:8px">لا توجد صورة للفاتورة</div>')
+        + truckReport(rep[e.id], e.driver_name, true)
         + '</div><div class="row" style="gap:6px"><button class="btn ok" onclick="maintAct('+e.id+',\'approve\')">✓ اعتماد أولي</button><button class="btn ghost" onclick="maintAct('+e.id+',\'reject\')">رفض</button></div></li>';
     };
     V.innerHTML = '<div class="card"><h2 style="margin:0 0 4px">فواتير صيانة السائقين</h2><p class="muted" style="margin:0 0 12px">راجع الفاتورة وصورتها، ثم اعتمدها اعتماداً أولياً فتذهب إلى أمين الصندوق، أو ارفضها بسبب يظهر للسائق.</p>'
