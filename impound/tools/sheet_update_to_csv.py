@@ -4,7 +4,7 @@
 import openpyxl,csv,re,datetime,json,sys,collections,os
 sys.path.insert(0,os.path.dirname(os.path.abspath(__file__)))
 from excel_archive_to_csv import pdate, s
-SITE={'الخمرة':'khumra','الحرازات':'harazat','حجز الادارة ذهبان':'dhahban','الايواء الذكي ذهبان':'dhahban','حجز ذهبان':'dhahban',
+SITE={'الخمرة':'khumra','الحرازات':'harazat','حجز الادارة ذهبان':'dhahban','الايواء الذكي ذهبان':'smart','حجز ذهبان':'dhahban',
       'البلد':'closed','الجزيرة':'closed','الرحاب':'closed'}
 def k(x):
     x=s(x).translate(str.maketrans('أإآية','اااىه')).replace('هـ','ه'); x=re.sub(r'\s+',' ',x).strip()

@@ -4034,7 +4034,7 @@ function mkWhen(from, to){
   if(from === to) return 'ليوم : ' + a.toLocaleDateString('ar-SA', {weekday:'long'}) + '   بتاريخ : ' + hijri(a);
   return 'للفترة من : ' + hijri(a) + '   إلى : ' + hijri(b);
 }
-function mkSite(code){ return code === 'dhahban' ? 'حجز ذهبان' : 'الإيواء الذكي'; }
+function mkSite(code){ return esc(SITES[code] || ''); }
 function mkReport(r, from, to){
   var B = SEAL.img || {}, g = mkSigners();
   var head = '<div class="mkhd"><div class="bs">بسم الله الرحمن الرحيم</div>'

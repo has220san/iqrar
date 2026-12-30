@@ -48,11 +48,11 @@ ins as (
   select coalesce(n.impound_no,''), coalesce(n.plate,''), n.pkey, n.vn, n.vn <> '' and not public.imp_vin_ok(n.vn),
          coalesce(n.make_model,''), coalesce(n.color,''), nullif(n.model_year,'')::int, coalesce(n.vehicle_class,''),
          coalesce(n.officer_name,''), coalesce(n.source_place,''),
-         case when n.site in ('khumra','harazat','dhahban','closed') then n.site else 'unassigned' end,
+         case when n.site in ('khumra','harazat','dhahban','smart','closed') then n.site else 'unassigned' end,
          case when n.ex is not null then 7 else 2 end,
          coalesce(n.notes,''), n.en, n.ex, 'excel-update', 'excel-update', now(),
          n.raw::jsonb || jsonb_build_object('source','excel-update',
-           'needs_review', (n.site not in ('khumra','harazat','dhahban','closed') or n.en is null or n.pkey like 'SHEET:%')::text)
+           'needs_review', (n.site not in ('khumra','harazat','dhahban','smart','closed') or n.en is null or n.pkey like 'SHEET:%')::text)
   from new_rows n
   returning 1
 ),
