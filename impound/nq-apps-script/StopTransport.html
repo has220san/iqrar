@@ -1,0 +1,93 @@
+<!-- ===== إيقاف الإصدار من شاشة النقليات واعتماد شكل فاتورة الإيواء =====
+     يُلصق هذا المقطع كاملاً في ملف Index.html (مشروع Apps Script لنظام الفواتير)
+     قبل السطر </body> مباشرة. لا يُحذف شيء من الملف، وللتراجع احذف المقطع نفسه.
+     يبقى: الأرشيف، والتقارير، وتعديل المدير وإلغاؤه، وإصدار فاتورة الإيواء من الصندوق. -->
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@700&display=swap" rel="stylesheet">
+<style>
+#tabNew{display:none}
+.stopbar{background:#fff;border:1px solid var(--line);border-radius:10px;padding:12px 16px;margin-bottom:16px;font-size:14px}
+.stopbar a{color:var(--brand);font-weight:700}
+.iw{color:#0B0B52;font-size:14px;line-height:1.6}
+.iw .hd{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.iw h2{font-family:'Cairo',sans-serif;font-size:17px;margin:0}
+.iw .mu{color:#6D7390;font-size:13px}
+.iw .mo{font-family:'Roboto Mono',monospace;direction:ltr;unicode-bidi:isolate}
+.iw hr{border:0;border-top:1px solid #CCD0E0;margin:10px 0}
+.iw dl{display:grid;grid-template-columns:auto 1fr;gap:4px 14px}
+.iw dt{color:#6D7390}
+.iw dd{font-weight:500;margin:0}
+.iw table{width:100%;border-collapse:collapse}
+.iw th,.iw td{border-bottom:1px solid #CCD0E0;padding:8px 6px;text-align:right}
+.iw th{color:#6D7390;font-weight:700;font-size:12.5px}
+</style>
+<script>
+(function(){
+  var IMP_ORG = {name:'مؤسسة الصميل', cr:'7054855890'};   // كما في فاتورة الإيواء
+  function $(id){ return document.getElementById(id); }
+  function isImp(inv){
+    return /^\s*إيواء/.test(inv.from || '') ||
+      (inv.items || []).some(function(x){ return /[إا]يواء/.test(x.to || ''); });
+  }
+  function kv(k, v, mono){
+    return (v === null || v === undefined || v === '') ? '' :
+      '<dt>'+esc(k)+'</dt><dd'+(mono ? ' class="mo" style="text-align:left"' : '')+'>'+esc(v)+'</dd>';
+  }
+  function amt(n){ return (Math.round((Number(n)||0)*100)/100).toLocaleString('en-US', {maximumFractionDigits:2}); }
+
+  /* الشكل المطبوع: شكل فاتورة الإيواء لكل الفواتير */
+  window.invoiceHtml = function(inv){
+    var imp = isImp(inv), org = imp ? IMP_ORG : {name:CO.name, cr:CO.cr};
+    var no = imp && String(inv.notes || '').match(/إيواء رقم ([^\s—]+)/);
+    var bank = !imp && CO.iban && /تحويل|آجل/.test(inv.pay || '');
+    return (inv.status === 'ملغاة'
+        ? '<div class="p-void">ملغاة<small>'+(inv.reason ? 'السبب: '+esc(inv.reason)+' · ' : '')+
+          'تاريخ الإلغاء: '+esc(inv.editedAt || '')+'</small></div>' : '') +
+      '<div class="iw"><div class="hd"><div><h2>'+esc(org.name)+'</h2>'+
+        (org.cr ? '<div class="mu">سجل تجاري <span class="mo">'+esc(org.cr)+'</span></div>' : '')+'</div>'+
+        '<div style="text-align:left"><b>'+(imp ? 'فاتورة إيواء' : 'فاتورة نقليات')+'</b>'+
+        '<div class="mo">'+esc(inv.number)+'</div></div></div><hr>'+
+      '<dl>'+kv('المركبة', inv.plate)+
+        kv('النوع والموديل', [inv.vtype, inv.model].filter(Boolean).join(' — '))+
+        kv('رقم الإيواء', no ? no[1] : '', true)+
+        kv(imp ? 'الموقع' : 'فرع الشحن', imp ? String(inv.from || '').replace(/^\s*إيواء\s*—?\s*/, '') : inv.from)+
+        kv('العميل', inv.customer)+kv('الجوال', inv.phone, true)+'</dl><hr>'+
+      '<table><tr><th>البند</th><th>المبلغ (ر.س)</th></tr>'+
+        (inv.items || []).map(function(x){
+          return '<tr><td>'+esc(x.to)+'</td><td><span class="mo">'+amt(x.fare)+'</span></td></tr>'; }).join('')+
+        '<tr><th>الإجمالي</th><th><span class="mo">'+amt(inv.total)+'</span></th></tr></table>'+
+      '<dl style="margin-top:8px">'+kv('طريقة الدفع', inv.pay)+kv('التاريخ', inv.date)+
+        (bank ? kv('البنك', CO.bank)+kv('اسم الحساب', CO.bankName || CO.name)+kv('الآيبان', CO.iban, true) : '')+
+        kv('ملاحظات', inv.notes)+'</dl>'+
+      (imp ? '<p class="mu" style="margin-top:6px">المؤسسة غير مسجلة في ضريبة القيمة المضافة.</p>' : '')+
+      '</div>';
+  };
+
+  var wa0 = window.waMessage;
+  window.waMessage = function(inv){
+    var t = wa0(inv);
+    return isImp(inv) ? t.replace('فاتورة نقليات رقم', 'فاتورة إيواء رقم') : t;
+  };
+
+  /* الإصدار متوقف: الشاشة تفتح على الأرشيف، ونموذج الفاتورة للتعديل فقط */
+  var in0 = window.onLoggedIn, submit0 = window.submitForm, reset0 = window.resetForm;
+  window.onLoggedIn = function(res){ in0(res); switchTab('arch'); };
+  window.submitForm = function(){
+    if(!EDITING){ showError('توقف إصدار الفواتير من هذه الشاشة. تصدر الفاتورة من صندوق نظام الإيواء.'); return; }
+    submit0();
+  };
+  window.resetForm = function(){ reset0(); switchTab('arch'); };
+
+  $('viewNew').style.display = 'none';
+  $('viewArch').style.display = '';
+  $('tabNew').setAttribute('aria-selected', 'false');
+  $('tabArch').setAttribute('aria-selected', 'true');
+  var back = document.querySelector('#afterSave .btn-line');
+  if(back) back.textContent = 'العودة للأرشيف';
+  var bar = document.createElement('div');
+  bar.className = 'stopbar';
+  bar.innerHTML = 'هذه الشاشة للأرشيف والتقارير. الفواتير الجديدة تصدر من '+
+    '<a target="_blank" rel="noopener" href="'+HOME_URL.replace(/[^\/]*$/, 'impound.html')+'">صندوق نظام الإيواء</a>.';
+  $('viewArch').insertBefore(bar, $('viewArch').firstChild);
+})();
+</script>
+<!-- ===== نهاية المقطع ===== -->
