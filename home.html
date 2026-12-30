@@ -251,12 +251,6 @@ button:focus-visible,a:focus-visible{outline:2px solid var(--amber);outline-offs
         <span class="go">فتح النظام</span>
       </a>
 
-      <a class="sys amber" id="cardInv">
-        <span class="tag">NQ</span>
-        <h3>فواتير النقليات</h3>
-        <p>إصدار فاتورة نقل بوجهاتها، طباعتها، والبحث في الفواتير السابقة.</p>
-        <span class="go" id="invGo">فتح النظام</span>
-      </a>
       <a class="sys" href="impound.html" id="cardImp">
         <span class="tag">IWA</span>
         <h3>إيواء المركبات</h3>
@@ -267,18 +261,11 @@ button:focus-visible,a:focus-visible{outline:2px solid var(--amber);outline-offs
 
     <div class="foot">
       جلستك سارية 12 ساعة من وقت الدخول.
-      <span id="invNote"></span>
     </div>
   </div>
 </div>
 
 <script>
-/* ============================================================
-   الإعداد الوحيد المطلوب منك:
-   ضع هنا رابط نشر نظام الفواتير من Apps Script (ينتهي بـ /exec)
-   ============================================================ */
-var INVOICE_URL = 'https://script.google.com/macros/s/AKfycbzyvuj26eMQU3K2SwfUXJvAlXWohRQjJ_SX_lyiCBo7kzWwtgctqG_i2nl0EEBQrf5K/exec';
-
 var AUTH_URL = 'https://bneybvopomufbrsxvgde.supabase.co';
 var AUTH_KEY = 'sb_publishable_pZG6Rhxqo48NiquYHwcVxA_MZccyJud';
 var SESSION_KEY = 'sml_session';   // نفس المفتاح المستخدم في صفحة الإقرارات
@@ -403,34 +390,9 @@ function enter(user){
   document.getElementById('meRole').textContent = user.role;
   document.getElementById('gate').classList.add('hidden');
   document.getElementById('app').classList.add('on');
-  // موظفو الإيواء فقط (الدور impound): لا تظهر لهم الإقرارات ولا الفواتير
+  // موظفو الإيواء فقط (الدور impound): لا تظهر لهم الإقرارات
   if(user.role === 'impound'){
-    ['cardIqrar','cardInv'].forEach(function(id){ var c = document.getElementById(id); if(c) c.remove(); });
-    document.getElementById('invNote').textContent = '';
-    return;
-  }
-  setupInvoiceCard();
-}
-
-function setupInvoiceCard(){
-  var card = document.getElementById('cardInv');
-  var note = document.getElementById('invNote');
-
-  if(INVOICE_URL && INVOICE_URL.indexOf('http') === 0){
-    // نمرّر عنوان هذه الصفحة ليظهر زر "الرئيسية" داخل نظام الفواتير
-    var back = location.href.split('#')[0].split('?')[0];
-    card.href = INVOICE_URL + (INVOICE_URL.indexOf('?') === -1 ? '?' : '&') +
-                'home=' + encodeURIComponent(back);
-    card.target = '_blank';
-    card.rel = 'noopener';
-    note.textContent = 'نظام الفواتير يفتح في تبويب جديد ويطلب الدخول مرة واحدة بنفس بياناتك.';
-  } else {
-    card.classList.add('unset');
-    card.removeAttribute('href');
-    document.getElementById('invGo').textContent = 'يحتاج ضبط الرابط';
-    note.innerHTML = 'لفتح نظام الفواتير: انسخ رابط النشر من Apps Script ' +
-                     '(ينتهي بـ <span class="mono">/exec</span>) وضعه في أول سطر ' +
-                     'من كود هذه الصفحة عند <span class="mono">INVOICE_URL</span>.';
+    var c = document.getElementById('cardIqrar'); if(c) c.remove();
   }
 }
 

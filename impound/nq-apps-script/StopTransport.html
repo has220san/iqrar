@@ -1,0 +1,35 @@
+<!-- ===== إيقاف الإصدار من شاشة النقليات =====
+     يُلصق هذا المقطع كاملاً في ملف Index.html (مشروع Apps Script لنظام الفواتير)
+     قبل السطر </body> مباشرة. لا يُحذف شيء من الملف، وللتراجع احذف المقطع نفسه.
+     يبقى: الأرشيف، والتقارير، وتعديل المدير وإلغاؤه، وإصدار فاتورة الإيواء من الصندوق. -->
+<style>
+#tabNew{display:none}
+.stopbar{background:#fff;border:1px solid var(--line);border-radius:10px;padding:12px 16px;margin-bottom:16px;font-size:14px}
+.stopbar a{color:var(--brand);font-weight:700}
+</style>
+<script>
+(function(){
+  function $(id){ return document.getElementById(id); }
+  /* الإصدار متوقف: الشاشة تفتح على الأرشيف، ونموذج الفاتورة للتعديل فقط */
+  var in0 = window.onLoggedIn, submit0 = window.submitForm, reset0 = window.resetForm;
+  window.onLoggedIn = function(res){ in0(res); switchTab('arch'); };
+  window.submitForm = function(){
+    if(!EDITING){ showError('توقف إصدار الفواتير من هذه الشاشة. تصدر الفاتورة من صندوق نظام الإيواء.'); return; }
+    submit0();
+  };
+  window.resetForm = function(){ reset0(); switchTab('arch'); };
+
+  $('viewNew').style.display = 'none';
+  $('viewArch').style.display = '';
+  $('tabNew').setAttribute('aria-selected', 'false');
+  $('tabArch').setAttribute('aria-selected', 'true');
+  var back = document.querySelector('#afterSave .btn-line');
+  if(back) back.textContent = 'العودة للأرشيف';
+  var bar = document.createElement('div');
+  bar.className = 'stopbar';
+  bar.innerHTML = 'هذه الشاشة للأرشيف والتقارير. الفواتير الجديدة تصدر من '+
+    '<a target="_blank" rel="noopener" href="'+HOME_URL.replace(/[^\/]*$/, 'impound.html')+'">صندوق نظام الإيواء</a>.';
+  $('viewArch').insertBefore(bar, $('viewArch').firstChild);
+})();
+</script>
+<!-- ===== نهاية المقطع ===== -->
