@@ -18,6 +18,10 @@
  * البحث عن فاتورة مركبة (المحاسب والمدير، لأمر خروج مباشر): { action: 'impound_invoice_lookup', token, q }
  * q = رقم الفاتورة أو اللوحة (أو أرقامها). يعيد آخر 20 فاتورة مطابقة: الرقم، التاريخ، اللوحة،
  * العميل، الإجمالي، طريقة الدفع، والحالة. لا يغيّر شيئاً.
+ *
+ * سحب الفواتير السابقة إلى أرشيف الإيواء (المدير): { action: 'impound_archive_sync', token }
+ * يقرأ أوراق «الفواتير» و«بنود الفواتير» و«الإعدادات» ويحفظها في قاعدة الإيواء (081).
+ * لا يغيّر شيئاً في الجدول، وإعادته تحدّث الأرشيف ولا تكرر.
  */
 
 const IMP_ITEM = 'أجور إيواء';
@@ -31,6 +35,7 @@ function doPost(e) {
     if (body.action === 'impound_invoice') out = issueImpoundInvoice_(body);
     else if (body.action === 'impound_invoice_edit') out = editImpoundInvoice_(body);
     else if (body.action === 'impound_invoice_lookup') out = lookupImpoundInvoices_(body);
+    else if (body.action === 'impound_archive_sync') out = syncImpoundArchive_(body);
     else throw new Error('عملية غير معروفة');
     out.ok = true;
   } catch (err) {
@@ -266,4 +271,63 @@ function lookupImpoundInvoices_(b) {
     });
   }
   return { rows: out };
+}
+
+// ---------- سحب الفواتير السابقة إلى أرشيف نظام الإيواء ----------
+function impArchiveDate_(v) {
+  if (v instanceof Date) return isNaN(v) ? '' : v.toISOString();
+  const m = String(v || '').trim().match(/^(\d{4})[-\/](\d{1,2})[-\/](\d{1,2})(?:[ T]+(\d{1,2}):(\d{2}))?/);
+  if (!m) return '';
+  const p = function (x) { return ('0' + (x || '0')).slice(-2); };
+  return m[1] + '-' + p(m[2]) + '-' + p(m[3]) + 'T' + p(m[4] || '0') + ':' + p(m[5] || '0') + ':00+03:00';
+}
+function impArchiveText_(v) { return v === null || v === undefined || v === 0 ? '' : String(v).trim(); }
+function impArchivePhone_(v) {           // الجدول يحذف الصفر الأول من الجوال
+  const t = impArchiveText_(v);
+  return /^5\d{8}$/.test(t) ? '0' + t : t;
+}
+
+function syncImpoundArchive_(b) {
+  const token = String(b.token || '');
+  requireAuth_(token, false);
+  const me = impRpc_('imp_session', { p_token: token });
+  if (me.role !== 'manager') throw new Error('سحب الفواتير للمدير فقط');
+
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const sheet = function (name) {
+    const sh = ss.getSheetByName(name);
+    if (!sh) throw new Error('لم أجد ورقة «' + name + '»');
+    return sh.getDataRange().getValues();
+  };
+  const cfg = {};
+  sheet('الإعدادات').forEach(function (r) { cfg[String(r[0]).trim()] = impArchiveText_(r[1]); });
+  const org = { name: cfg['اسم المنشأة'], address: cfg['العنوان'], pobox: cfg['صندوق البريد'], cr: cfg['السجل التجاري'],
+                phone: impArchivePhone_(cfg['الجوال']), bank: cfg['اسم البنك'], bank_name: cfg['اسم الحساب'],
+                iban: cfg['الآيبان'], preparer: cfg['معد الفاتورة'] };
+
+  const items = {};
+  sheet('بنود الفواتير').slice(1).forEach(function (r) {
+    const n = String(r[0] || '').trim();
+    if (n) (items[n] = items[n] || []).push({ desc: impArchiveText_(r[1]), amount: Number(r[2]) || 0 });
+  });
+
+  const rows = sheet(SH_INVOICES).slice(1).filter(function (r) { return String(r[0] || '').trim(); }).map(function (r) {
+    const n = String(r[0]).trim();
+    const dead = r.slice(C_STATUS - 1).some(function (x) { return String(x).trim() === ST_CANCELLED; });
+    return {
+      number: n, at: impArchiveDate_(r[1]), plate: impArchiveText_(r[2]), make_model: impArchiveText_(r[3]),
+      model_year: impArchiveText_(r[4]), origin: impArchiveText_(r[5]),
+      customer_name: impArchiveText_(r[IMP_COL.customer - 1]), customer_phone: impArchivePhone_(r[IMP_COL.phone - 1]),
+      total: Number(r[IMP_COL.total - 1]) || 0, pay: impArchiveText_(r[IMP_COL.pay - 1]), notes: impArchiveText_(r[10]),
+      issued_by: impArchiveText_(r[12]), cancelled: dead, cancel_reason: dead ? impArchiveText_(r[C_REASON - 1]) : '',
+      items: items[n] || []
+    };
+  });
+
+  let saved = 0, last = {};
+  for (let i = 0; i < rows.length || i === 0; i += 400) {
+    last = impRpc_('imp_nq_import', { p_token: token, p_rows: rows.slice(i, i + 400), p_org: i === 0 ? org : null });
+    saved += last.saved;
+  }
+  return { saved: saved, total: last.total };
 }
