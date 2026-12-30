@@ -2517,7 +2517,7 @@ function invoiceSheet(i, v, o){
     + cell('فرع الشحن', i.origin) + cell('العميل', i.customer_name) + cell('الجوال', i.customer_phone, true) + cell('طريقة الدفع', i.pay) + '</div>'
     + (veh ? '<div class="p-ttl">بيانات المركبة في الإيواء</div><div class="p-strip">'+veh+'</div>' : '')
     + '<table class="p-tbl"><thead><tr><th style="width:34px">#</th><th>فرع الوصول / أجور إيواء ونقل</th><th style="width:150px">المبلغ</th></tr></thead><tbody>'
-    + (i.items||[]).map(function(x, n){ return '<tr><td>'+(n+1)+'</td><td>'+esc(x.desc)+'</td><td>'+money2(x.amount)+'</td></tr>'; }).join('')
+    + (i.items||[]).map(function(x, n){ return '<tr><td>'+(n+1)+'</td><td>'+esc(itemName(x.desc))+'</td><td>'+money2(x.amount)+'</td></tr>'; }).join('')
     + '</tbody><tfoot><tr><td colspan="2">الإجمالي</td><td>'+money2(i.total)+'</td></tr></tfoot></table>'
     + (i.notes ? '<div class="p-notes"><b>ملاحظات:</b> '+esc(i.notes)+'</div>' : '')
     + '<div class="p-foot">' + (bank ? '<div class="p-bank"><div class="ttl">بيانات السداد</div>'+bank+'</div>' : '')
@@ -2564,7 +2564,7 @@ function viewNqInvoice(V, p){
     var i = x[0], o = x[1], v = i.vehicle;
     i.at = i.invoice_at;
     var msg = (o.name || ORG.name)+'\nفاتورة رقم '+i.number+(i.plate ? '\nالمركبة: '+i.plate : '')+'\n'
-      + (i.items||[]).map(function(t){ return '- '+t.desc+': '+money(t.amount)+' ر.س'; }).join('\n')+'\nالإجمالي: '+money(i.total)+' ر.س'+(i.pay ? '\nطريقة الدفع: '+i.pay : '');
+      + (i.items||[]).map(function(t){ return '- '+itemName(t.desc)+': '+money(t.amount)+' ر.س'; }).join('\n')+'\nالإجمالي: '+money(i.total)+' ر.س'+(i.pay ? '\nطريقة الدفع: '+i.pay : '');
     V.innerHTML = '<div class="row noprint" style="margin-bottom:10px"><a class="btn ghost" href="#invoices">→ الفواتير</a>'
       + (v ? '<a class="btn ghost" href="#v/'+v.id+'">ملف المركبة</a>' : '') + '<span class="grow"></span>' + sealToggle()
       + (i.customer_phone && !i.cancelled ? '<a class="btn ok" target="_blank" rel="noopener" href="'+esc('https://wa.me/'+waPhone(i.customer_phone)+'?text='+encodeURIComponent(msg))+'">إرسال واتساب</a>' : '')
@@ -2585,9 +2585,11 @@ function vehicleInvoices(v){
 /* ---- بنود الفاتورة / العرض ---- */
 // بنود الفاتورة: القديمة بلا بنود تظهر بندًا واحدًا بالمبلغ كاملًا. القاعدة تعيد البند الافتراضي باسمه القديم «أجور إيواء»
 var INV_ITEM = 'أجور إيواء ونقل';
+// يشمل «أجور إيواء — 5 يوم» كما يكتبها الصندوق في الجدول
+function itemName(d){ return String(d||'').trim().replace(/^أجور إيواء(?=\s*(—|$))/, INV_ITEM); }
 function invItems(r){
   return (r.items && r.items.length ? r.items : [{desc:INV_ITEM, amount:r.amount}])
-    .map(function(x){ return String(x.desc||'').trim() === 'أجور إيواء' ? Object.assign({}, x, {desc:INV_ITEM}) : x; });
+    .map(function(x){ return Object.assign({}, x, {desc:itemName(x.desc)}); });
 }
 function num(x){ var n = parseFloat(String(x == null ? '' : x).replace(/[٠-٩]/g, function(d){ return '٠١٢٣٤٥٦٧٨٩'.indexOf(d); }).replace(/,/g,'')); return isNaN(n) ? 0 : n; }
 // محرر بنود بسيط. cols: [{k, label, w, mono}] ؛ sum(row) يعطي إجمالي البند
