@@ -726,7 +726,8 @@ function tabs(){
     var nc = /^#(new|iedit)$/.test((location.hash||'').split('/')[0].split('?')[0]);
     $('tabs').innerHTML = '<a href="#acct" class="'+(dc||mc||nc?'':'on')+'">حسابي</a><a href="#new" class="'+(nc?'on':'')+'">تصوير مركبة</a><a href="#dq" class="'+(dc?'on':'')+'">استعلام مركبة</a><a href="#my" class="'+(mc?'on':'')+'" id="tab_my">سنداتي</a>'; myPendingBadge(); return; }
   var t = can('accountant') ? [['#dash','المتابعة']] : [];  // المتابعة للمحاسب والمدير فقط
-  if(can('guard','dhahban')) t.push(['#new','إيواء جديد'], ['#incoming','قادمة إليك']);
+  if(canIntake()) t.push(['#new','إيواء جديد']);
+  if(can('guard','dhahban')) t.push(['#incoming','قادمة إليك']);
   if(can('guard','dhahban','accountant')) t.push(['#gate','خروج مركبة']);
   if(can('data_entry')) t.push(['#review','المراجعة']);
   if(can('reception','accountant')) t.push(['#release','أمر الخروج']);
@@ -882,7 +883,7 @@ function viewList(V){
 var IN = null;
 function intakeKey(){ return 'intake:' + (ME && ME.username || ''); }
 function viewIntake(V){
-  if(!can('guard','dhahban','driver')) return fail(V, new Error('هذه الشاشة للحارس وموظف ذهبان والسائق'));
+  if(!canIntake() && !isDrv()) return fail(V, new Error('هذه الشاشة للحارس وموظف ذهبان والسائق'));
   window._leave = function(){ gpsStop(); };
   function show(){
     if(IN.wantPark) gpsStart(function(){ if($('pkGps')) $('pkGps').innerHTML = gpsBox(); });
@@ -928,7 +929,9 @@ function intakeReset(){ clearTimeout(intakeSave._h);
   IN = null; gpsStop(); draftDel(intakeKey()); }
 /* السائق يصوّر ويسجّل مثل الحارس، والمركبة تُسجّل باسمه. صورة مكانها في الحوش يلتقطها الحارس عند المطابقة */
 function isDrv(){ return ME && ME.role === 'driver'; }
-function intakeSites(){ return isDrv() ? ME.all_sites.filter(function(x){ return x.active; }).map(function(x){ return x.code; }) : ME.sites; }
+/* إيواء جديد: الحارس وموظف ذهبان والمدير، ومن مُنح الصلاحية بعينه (can_intake في 082) فيختار أي موقع فعّال */
+function canIntake(){ return can('guard','dhahban') || !!ME.can_intake; }
+function intakeSites(){ return isDrv() || (ME.can_intake && !can('guard','dhahban')) ? ME.all_sites.filter(function(x){ return x.active; }).map(function(x){ return x.code; }) : ME.sites; }
 
 /* ---- أمثلة الصور: رسم بسيط يوضح ماذا يُصوَّر ---- */
 var SAMPLE_CAR = '<rect x="0" y="66" width="120" height="24" fill="#cfc6b4"/>';
