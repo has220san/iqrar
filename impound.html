@@ -2516,7 +2516,7 @@ function invoiceSheet(i, v, o){
     + '<div class="p-strip">' + cell('رقم اللوحة', i.plate) + cell('نوع السيارة', [i.make_model, i.model_year || v.model_year].filter(Boolean).join(' '))
     + cell('فرع الشحن', i.origin) + cell('العميل', i.customer_name) + cell('الجوال', i.customer_phone, true) + cell('طريقة الدفع', i.pay) + '</div>'
     + (veh ? '<div class="p-ttl">بيانات المركبة في الإيواء</div><div class="p-strip">'+veh+'</div>' : '')
-    + '<table class="p-tbl"><thead><tr><th style="width:34px">#</th><th>فرع الوصول / أجور إيواء</th><th style="width:150px">المبلغ</th></tr></thead><tbody>'
+    + '<table class="p-tbl"><thead><tr><th style="width:34px">#</th><th>فرع الوصول / أجور إيواء ونقل</th><th style="width:150px">المبلغ</th></tr></thead><tbody>'
     + (i.items||[]).map(function(x, n){ return '<tr><td>'+(n+1)+'</td><td>'+esc(x.desc)+'</td><td>'+money2(x.amount)+'</td></tr>'; }).join('')
     + '</tbody><tfoot><tr><td colspan="2">الإجمالي</td><td>'+money2(i.total)+'</td></tr></tfoot></table>'
     + (i.notes ? '<div class="p-notes"><b>ملاحظات:</b> '+esc(i.notes)+'</div>' : '')
@@ -2583,8 +2583,12 @@ function vehicleInvoices(v){
 }
 
 /* ---- بنود الفاتورة / العرض ---- */
-// بنود الفاتورة: القديمة بلا بنود تظهر بندًا واحدًا «أجور إيواء» بالمبلغ كاملًا
-function invItems(r){ return (r.items && r.items.length) ? r.items : [{desc:'أجور إيواء', amount:r.amount}]; }
+// بنود الفاتورة: القديمة بلا بنود تظهر بندًا واحدًا بالمبلغ كاملًا. القاعدة تعيد البند الافتراضي باسمه القديم «أجور إيواء»
+var INV_ITEM = 'أجور إيواء ونقل';
+function invItems(r){
+  return (r.items && r.items.length ? r.items : [{desc:INV_ITEM, amount:r.amount}])
+    .map(function(x){ return String(x.desc||'').trim() === 'أجور إيواء' ? Object.assign({}, x, {desc:INV_ITEM}) : x; });
+}
 function num(x){ var n = parseFloat(String(x == null ? '' : x).replace(/[٠-٩]/g, function(d){ return '٠١٢٣٤٥٦٧٨٩'.indexOf(d); }).replace(/,/g,'')); return isNaN(n) ? 0 : n; }
 // محرر بنود بسيط. cols: [{k, label, w, mono}] ؛ sum(row) يعطي إجمالي البند
 function itemsEditor(box, rows, cols, sum, onChange){
