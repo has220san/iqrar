@@ -893,12 +893,12 @@ function viewIntake(V){
   V.innerHTML = '<div class="center muted">جارٍ التحميل…</div>';
   draftGet(intakeKey()).then(function(dr){
     if(IN || location.hash.split('?')[0] !== '#new') return;
-    IN = {photos:{}, extras:[], wantPark:false, data:{site: intakeSites()[0] || '', plate:''}};
+    IN = {photos:{}, extras:[], wantPark:false, data:{site: intakeSite0(), plate:''}};
     if(dr){
       Object.keys(dr.photos||{}).forEach(function(k){ var p = phLoad(dr.photos[k]); if(p) IN.photos[k] = p; });
       IN.extras = (dr.extras||[]).map(phLoad).filter(Boolean);
       IN.data = Object.assign(IN.data, dr.data||{});
-      if(intakeSites().indexOf(IN.data.site) < 0) IN.data.site = intakeSites()[0] || '';
+      if(!IN.data.picked || intakeSites().indexOf(IN.data.site) < 0){ IN.data.site = intakeSite0(); IN.data.picked = false; }
       IN.restored = intakeHasData();
       Object.keys(IN.photos).forEach(function(k){ intakeUp(IN.photos[k]); });
       IN.extras.forEach(intakeUp);
@@ -915,7 +915,7 @@ function intakeSave(){
     if(!IN) return;
     if(!intakeHasData()){ draftDel(intakeKey()); return; }
     var ph = {}; Object.keys(IN.photos).forEach(function(k){ ph[k] = phStore(IN.photos[k]); });
-    draftPut(intakeKey(), {photos:ph, extras:IN.extras.map(phStore), data:{site:IN.data.site, plate:IN.data.plate||''}});
+    draftPut(intakeKey(), {photos:ph, extras:IN.extras.map(phStore), data:{site:IN.data.site, picked:!!IN.data.picked, plate:IN.data.plate||''}});
   }, 250);
 }
 /* رفع صورة الإيواء في الخلفية، وحفظ مسارها في المسودة حتى لا تُرفع مرتين */
@@ -931,7 +931,13 @@ function intakeReset(){ clearTimeout(intakeSave._h);
 function isDrv(){ return ME && ME.role === 'driver'; }
 /* إيواء جديد: الحارس وموظف ذهبان والمدير، ومن مُنح الصلاحية بعينه (can_intake في 082) فيختار أي موقع فعّال */
 function canIntake(){ return can('guard','dhahban') || !!ME.can_intake; }
-function intakeSites(){ return isDrv() || (ME.can_intake && !can('guard','dhahban')) ? ME.all_sites.filter(function(x){ return x.active; }).map(function(x){ return x.code; }) : ME.sites; }
+function intakeSites(){
+  var first = ['harazat','khumra'], l = intakeSitesAll();
+  return first.filter(function(c){ return l.indexOf(c) >= 0; }).concat(l.filter(function(c){ return first.indexOf(c) < 0; }));
+}
+/* لا موقع افتراضي لمن له أكثر من موقع: كان يُسجَّل أول موقع في القائمة لمن نسي الاختيار */
+function intakeSite0(){ var l = intakeSites(); return l.length === 1 ? l[0] : ''; }
+function intakeSitesAll(){ return isDrv() || (ME.can_intake && !can('guard','dhahban')) ? ME.all_sites.filter(function(x){ return x.active; }).map(function(x){ return x.code; }) : ME.sites; }
 
 /* ---- أمثلة الصور: رسم بسيط يوضح ماذا يُصوَّر ---- */
 var SAMPLE_CAR = '<rect x="0" y="66" width="120" height="24" fill="#cfc6b4"/>';
@@ -1047,7 +1053,7 @@ function renderIntake(V){
     + '<p class="muted" style="margin-bottom:10px">اكتب رقم اللوحة إن كان واضحاً، ثم صوّر كل صورة مثل المثال على اليمين. باقي البيانات يكتبها مدخل البيانات من الصور.</p>'
     + (IN.restored ? '<div class="msg ok">استُرجع ما صوّرته وكتبته قبل الخروج من الصفحة. أكمل من حيث توقفت.</div>' : '')
     + '<div class="field"><label>رقم اللوحة (اختياري)</label><input id="fPlate" value="'+esc(d.plate||'')+'" placeholder="مثال: 1234 ا ب د" autocomplete="off"></div>'
-    + (intakeSites().length > 1 ? '<div class="field"><label>'+(drv?'الموقع الذي أنزلت فيه المركبة *':'الموقع')+'</label>'+siteSelect('fSite', d.site, intakeSites())+'</div>' : '<p class="muted">الموقع: <b>'+esc(SITES[d.site]||'')+'</b></p>')
+    + (intakeSites().length > 1 ? '<div class="field"><label>'+(drv?'الموقع الذي أنزلت فيه المركبة *':'الموقع *')+'</label>'+siteSelect('fSite', d.site, intakeSites(), 'اختر الموقع')+'</div>' : '<p class="muted">الموقع: <b>'+esc(SITES[d.site]||'')+'</b></p>')
     + '</div><div class="card"><h3>الصور الأساسية <span class="tag '+(done===req.length?'s2':'s1')+'">'+done+' من '+req.length+'</span></h3>'
     + INTAKE_STEPS.map(function(s){ var p = IN.photos[s.kind]; return shotRow(s.kind, s.title, s.hint, p && p.blobUrl, 'sh_'+s.kind, p ? shotDel('data-rmk', s.kind) : ''); }).join('') + '</div>'
     + (IN.extras.length ? '<div class="card"><h3>صور إضافية ('+IN.extras.length+')</h3>' + IN.extras.map(function(p, i){
@@ -1063,7 +1069,7 @@ function renderIntake(V){
     + (!done && !IN.extras.length && !(d.plate||'').trim() ? '<div id="myIn"></div>' : '');
   if($('myIn')) myIntakesCard();
   intakeSave();
-  if($('fSite')) $('fSite').onchange = function(){ d.site = $('fSite').value; intakeSave(); };
+  if($('fSite')) $('fSite').onchange = function(){ d.site = $('fSite').value; d.picked = !!d.site; intakeSave(); };
   $('fPlate').oninput = function(){ d.plate = $('fPlate').value; intakeSave(); };
   INTAKE_STEPS.forEach(function(s){ bindShot('sh_'+s.kind, function(src){
     pickPhoto(false, src).then(function(f){ if(!f.length) return; $('sh_'+s.kind).innerHTML = '<span>جارٍ التجهيز…</span>';
@@ -1087,7 +1093,7 @@ function renderIntake(V){
   function pkTick(){ if($('pkGps')) $('pkGps').innerHTML = gpsBox(); }
   $('cancel').onclick = function(){ if(confirmLeave()){ intakeReset(); go(drv ? '#dq' : homeHash()); } };
   $('go').onclick = function(){
-    if(!d.site){ toast('اختر الموقع'); return; }
+    if(!d.site){ toast('اختر الموقع أولاً', 3500); if($('fSite')){ $('fSite').scrollIntoView({block:'center'}); $('fSite').focus({preventScroll:true}); } return; }
     var btn = $('go'); btn.disabled = true; btn.textContent = 'جارٍ الإرسال…';
     var photos = INTAKE_STEPS.map(function(s){ return IN.photos[s.kind]; }).filter(Boolean).concat(pk && !drv ? [pk] : []).concat(IN.extras);
     var it = {client_ref: uuid(), type:'intake', label: ((d.plate||'').trim() || 'صور مركبة') + ' — ' + (SITES[d.site]||''),
@@ -1106,8 +1112,8 @@ function renderIntake(V){
 }
 function confirmLeave(){ return !intakeHasData() || window.confirm('سيُحذف ما صوّرته وكتبته. متأكد؟'); }
 
-function siteSelect(id, val, list){
-  return '<select id="'+id+'">' + list.map(function(c){ return '<option value="'+c+'"'+(c===val?' selected':'')+'>'+esc(SITES[c]||c)+'</option>'; }).join('') + '</select>';
+function siteSelect(id, val, list, ph){
+  return '<select id="'+id+'">' + (ph ? '<option value=""'+(val?'':' selected')+'>'+esc(ph)+'</option>' : '') + list.map(function(c){ return '<option value="'+c+'"'+(c===val?' selected':'')+'>'+esc(SITES[c]||c)+'</option>'; }).join('') + '</select>';
 }
 
 var DRIVERS = null;
