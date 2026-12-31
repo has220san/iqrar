@@ -2508,7 +2508,7 @@ function invoiceSheet(i, v, o){
   function cell(k, x, mono){ return x === null || x === undefined || x === '' || x === '—' ? '' : '<div class="p-cell"><em>'+esc(k)+'</em><b'+(mono?' class="mono"':'')+'>'+esc(x)+'</b></div>'; }
   function line(k, x, mono){ return x ? '<div class="line"><em>'+esc(k)+'</em><b'+(mono?' class="mono"':'')+'>'+esc(x)+'</b></div>' : ''; }
   var veh = cell('رقم الهيكل', v.vin, true) + cell('اللون', v.color) + cell('رقم الإيواء', v.impound_no, true)
-    + cell('الموقع', v.site_name) + cell('تاريخ الدخول', v.entry_at ? fmtDate(v.entry_at) : '');
+    + cell('الموقع', v.site_name);
   var bank = line('اسم البنك', o.bank) + line('اسم الحساب', o.bank_name || (o.iban && o.name)) + line('الآيبان', o.iban, true);
   return '<div class="nqi">'
     + (i.cancelled ? '<div class="p-void">ملغاة'+(i.cancel_reason ? '<small>السبب: '+esc(i.cancel_reason)+'</small>' : '')+'</div>' : '')
