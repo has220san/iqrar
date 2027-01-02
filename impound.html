@@ -720,7 +720,10 @@ function submitOp(it, onDone){
 function go(h){ if(location.hash === h) route(); else location.hash = h; }
 window.addEventListener('hashchange', route);
 
+/* حارس بلا أي موقع: حساب مؤقت للجرد فقط. ينتهي عمله بإغلاق الجرد المكلّف به */
+function invOnly(){ return ME.role === 'guard' && !(ME.sites||[]).length; }
 function tabs(){
+  if(invOnly()){ $('tabs').innerHTML = '<a href="#inv" class="on">الجرد</a>'; return; }
   if(ME.role === 'driver'){ var dc = (location.hash||'').split('/')[0].split('?')[0] === '#dq';
     var mc = /^#my/.test((location.hash||'').split('/')[0].split('?')[0]);
     var nc = /^#(new|iedit)$/.test((location.hash||'').split('/')[0].split('?')[0]);
@@ -765,11 +768,12 @@ function homeHash(){
 
 function route(){
   if(!ME) return;
+  if(invOnly() && !/^#inv(\/|$)/.test(location.hash||'')){ location.replace('#inv'); return; }
   if(!can('accountant') && /^#?(dash)?$/.test((location.hash||'').split('?')[0])){ location.replace(homeHash()); return; }
   if(window._leave){ try{ window._leave(); }catch(e){} window._leave = null; }
   tabs();
   if(can('accountant')) vPendingBadge();
-  if(can('guard','dhahban')) prepWatch();
+  if(can('guard','dhahban') && !invOnly()) prepWatch();
   var h = location.hash || '#dash', p = h.split('/');
   var V = $('view'); window.scrollTo(0,0);
   var r = {'#dash':viewDash,'#new':viewIntake,'#incoming':viewIncoming,'#review':viewReview,'#list':viewList,
@@ -4599,7 +4603,7 @@ function invRecent(i){
     $('invRecent').innerHTML = rows.length ? '<div class="card"><h3>آخر ما جردته</h3><ul class="list">'+rows.map(function(v){
       return '<li style="cursor:default"><div class="grow"><div class="t">'+invName({plate:v.plate, vin:v.vin, tag_no:v.tag_no, impound_no:v.impound_no, id:v.vehicle_id})+(v.result !== 'ok' ? ' <span class="tag s1">'+INV_RES[v.result]+'</span>' : '')+'</div><div class="s">'
         + esc([v.make_model, v.color, v.bay ? 'المربع '+v.bay : ''].filter(Boolean).join(' · '))+' · '+fmtDT(v.counted_at)+'</div></div>'
-        + (v.result === 'new' ? '<a class="btn ghost" style="padding:5px 10px" href="#v/'+v.vehicle_id+'">الملف</a>' : '<button class="btn ghost" style="padding:5px 10px" data-undo="'+v.id+'">تراجع</button>')+'</li>'; }).join('')+'</ul></div>' : '';
+        + (v.result === 'new' ? invOnly() ? '' : '<a class="btn ghost" style="padding:5px 10px" href="#v/'+v.vehicle_id+'">الملف</a>' : '<button class="btn ghost" style="padding:5px 10px" data-undo="'+v.id+'">تراجع</button>')+'</li>'; }).join('')+'</ul></div>' : '';
     [].forEach.call($('invRecent').querySelectorAll('[data-undo]'), function(b){ b.onclick = function(){
       if(!window.confirm('إلغاء جرد هذه المركبة؟ البيانات التي عبّأتها في ملفها تبقى.')) return; b.disabled = true;
       rpc('imp_inv_undo', {p_item:+b.getAttribute('data-undo')}).then(function(){ $('invMine').textContent = Math.max(0, +$('invMine').textContent - 1); invRecent(i); })
@@ -4616,7 +4620,8 @@ function invLeft(V, id){
     V.innerHTML = '<div class="card"><a href="#inv" class="muted">→ رجوع</a><h2 style="margin:6px 0">مركبات '+esc(r.site_name)+' التي لم تُجرد</h2>'
       + (r.rows.length ? '<p>عدد المركبات <b class="mono">'+r.rows.length+'</b>، وأُجيب عن <b class="mono" id="ilN">'+done()+'</b>.</p><p class="muted">تأكد من كل مركبة: هل نُقلت إلى حوش آخر أم خرجت؟ وإن وجدتها في الحوش فصوّرها من شاشة الجرد وستُحذف من هذه القائمة.</p>'
           + '<div class="row" style="margin-top:10px"><input class="grow" id="ilQ" style="border:1px solid var(--line);border-radius:9px;padding:10px 12px;font-size:16px" placeholder="بحث باللوحة أو الهيكل أو النوع أو المربع"></div>'
-          + '<label class="chk"><input type="checkbox" id="ilT"> التي لم يُجب عنها فقط</label>' : '<div class="msg ok">جُردت كل المركبات المسجلة في الحوش ✓</div>')
+          + '<label class="chk"><input type="checkbox" id="ilT"> التي لم يُجب عنها فقط</label>'
+          + (done() < r.rows.length ? '<button class="btn amber" id="ilRest" style="width:100%;margin-bottom:8px">كل الباقي ليس في الحوش</button>' : '') : '<div class="msg ok">جُردت كل المركبات المسجلة في الحوش ✓</div>')
       + '<a class="btn ghost" href="#inv/'+id+'" style="margin-top:6px">📷 العودة إلى التصوير</a></div><div id="ilB"></div>';
     function row(v){
       var k = v.check || {}, sug = v.found_site && !v.check;
@@ -4633,6 +4638,13 @@ function invLeft(V, id){
       if($('ilMore')) $('ilMore').onclick = function(){ lim += 100; draw(); };
     }
     if(r.rows.length){ draw(); $('ilQ').oninput = function(){ q = this.value; lim = 100; draw(); }; $('ilT').onchange = function(){ todo = this.checked; lim = 100; draw(); }; }
+    if($('ilRest')) $('ilRest').onclick = function(){
+      var b = this, n = r.rows.length - done();
+      if(!window.confirm('تأكيد أن '+n+' مركبة لم يُجب عنها ليست في الحوش؟ لا يُسجَّل خروجها، بل تُراجع فواتيرها.')) return;
+      b.disabled = true;
+      rpc('imp_inv_check_rest', {p_inv:id}).then(function(x){ toast('✓ سُجّلت الإفادة عن '+x.count+' مركبة'); invLeft(V, id); })
+        .catch(function(x){ b.disabled = false; toast(/Could not find the function|PGRST202/.test(x.message||'') ? 'هذا الزر يحتاج تنفيذ الملف 084 في Supabase أولاً' : x.message, 5000); });
+    };
     $('ilB').onclick = function(e){
       var b = e.target.closest('button[data-a],button[data-save]'), box = b && b.closest('[data-v]'); if(!b) return;
       if(b.hasAttribute('data-a')){
@@ -4657,8 +4669,8 @@ function invCsv(name, head, rows){
 }
 function invReport(V, id){
   if(!can('accountant')) return fail(V, new Error('نتيجة الجرد للمدير والمحاسب'));
-  rpc('imp_inv_report', {p_inv:id}).then(function(r){
-    var by = {}; r.items.forEach(function(x){ (by[x.result] = by[x.result] || []).push(x); });
+  Promise.all([rpc('imp_inv_report', {p_inv:id}), rpc('imp_inv_invoices', {p_inv:id}).catch(function(){ return null; })]).then(function(z){   // الفواتير من 084
+    var r = z[0], inv = z[1], by = {}; r.items.forEach(function(x){ (by[x.result] = by[x.result] || []).push(x); });
     var sure = r.missing.filter(function(x){ return x.check; }).length, moveAll = (by.other_site||[]).filter(function(x){ return !x.here_now && x.status !== 7 && x.status !== 3; });
     function isUnk(x){ return x.result === 'new' && !x.plate && !x.vin; }
     var unk = (by['new']||[]).filter(isUnk), known = (by['new']||[]).filter(function(x){ return !isUnk(x); });
@@ -4669,14 +4681,18 @@ function invReport(V, id){
       if(!rows.length) return '';
       return '<div class="card"><details'+(open ? ' open' : '')+'><summary>'+title+' ('+rows.length+')</summary><p class="muted" style="margin:6px 0">'+hint+'</p>'+(extra||'')+'<ul class="list" data-list="'+key+'">'+rows.slice(0, 200).map(fn).join('')+'</ul>'+(rows.length > 200 ? '<p class="muted">يظهر أول 200. القائمة الكاملة في ملف الإكسل.</p>' : '')+'</details></div>'; }
     function mv(site, bay, v){ return '<button class="btn" style="padding:6px 10px;font-size:13px" data-mv="'+v.id+'" data-site="'+site+'" data-bay="'+esc(bay||'')+'">اعتماد النقل إلى '+esc(SITES[site])+'</button>'; }
+    function missLine(v){
+      var k = v.check, to = k && k.answer === 'moved' ? k.to_site : '', f = inv && inv[v.id];
+      return line(v, (f ? '<b>🧾 '+(f.number ? 'فاتورة <span class="mono">'+esc(f.number)+'</span>' : 'أمر خروج بلا فاتورة')+'</b> · '+esc([f.at ? fmtDate(f.at) : '', f.customer, +f.total ? money(f.total) : ''].filter(Boolean).join(' · '))+(f.no_entry ? ' <span class="tag s1">تاريخ الدخول غير مسجل، تأكد من الفاتورة</span>' : '')+'<br>' : '')
+        + (k ? invAnsText(k) : '<span class="muted">بانتظار إفادة الحارس</span>')+(inv && !v.plate ? ' <span class="tag s1">بلا لوحة، ابحث عن فاتورتها يدوياً</span>' : '')+(v.found_in ? ' <span class="tag s2">وُجدت في جرد '+esc(v.found_in)+'</span>' : ''),
+        to && v.status !== 3 ? mv(to, '', v) : f || (k && k.answer === 'exited') ? '<a class="btn ghost" style="padding:6px 10px;font-size:13px" href="#v/'+v.id+'">'+(f ? 'مراجعة الملف' : 'تسجيل الخروج')+'</a>' : ''); }
     V.innerHTML = '<div class="card"><a href="#inv" class="muted">→ رجوع</a><h2 style="margin:6px 0">نتيجة جرد '+esc(r.site_name)+(r.closed_at ? ' <span class="tag s7">مغلق</span>' : '')+'</h2><p class="muted">فُتح '+fmtDT(r.opened_at)+(r.finished_at ? ' · انتهت الجولة '+fmtDT(r.finished_at)+' ('+esc(r.finished_by)+')' : ' · الجولة مستمرة')+(r.closed_at ? ' · أُغلق '+fmtDT(r.closed_at) : '')+'</p>'
       + '<div class="row" style="margin-top:8px"><button class="btn ghost" id="irX">⬇ ملف إكسل (CSV)</button>'+(r.closed_at && can() ? '<button class="btn ghost" id="irO">إعادة فتح الجرد</button>' : '')+'</div></div>'
       + '<div class="stats">'+[[r.expected,'مسجلة في الحوش عند الفتح','total'],[(by.ok||[]).length,'مطابقة',''],[r.missing.length,'لم تُجرد',r.missing.length?'alert':''],[(by.other_site||[]).length+(by.transit||[]).length,'مسجلة في مكان آخر','warn'],[(by.exited||[]).length,'مسجلة أنها خرجت','warn'],[(by['new']||[]).length,'أضيفت من الجرد',''],[filled,'أُكملت بياناتها','']]
           .map(function(x){ return '<div class="stat '+x[2]+'" style="cursor:default"><div class="n mono">'+x[0]+'</div><div class="l">'+x[1]+'</div></div>'; }).join('')+'</div>'
       + (r.left ? '<p class="muted" style="margin:0 4px 12px">نُقلت أو خرجت '+r.left+' مركبة بعد فتح الجرد، ولا تُعد ناقصة.</p>' : '')
-      + sec('missing', 'لم تُجرد', 'مسجلة في الحوش ولم يصوّرها أحد. أجاب الحراس عن '+sure+' منها. اعتمد النقل من هنا، وللخروج افتح ملف المركبة.', r.missing, function(v){
-          var k = v.check, to = k && k.answer === 'moved' ? k.to_site : '';
-          return line(v, (k ? invAnsText(k) : '<span class="muted">بانتظار إفادة الحارس</span>')+(v.found_in ? ' <span class="tag s2">وُجدت في جرد '+esc(v.found_in)+'</span>' : ''), to && v.status !== 3 ? mv(to, '', v) : k && k.answer === 'exited' ? '<a class="btn ghost" style="padding:6px 10px;font-size:13px" href="#v/'+v.id+'">تسجيل الخروج</a>' : ''); }, true)
+      + (inv ? sec('missing_inv', 'لم تُجرد ولها فاتورة', 'الأرجح أنها خرجت ولم يُسجَّل خروجها. افتح الملف وراجع الفاتورة، ثم سجّل الخروج منه.', r.missing.filter(function(v){ return inv[v.id]; }), missLine, true) : '')
+      + sec('missing', inv ? 'لم تُجرد وبلا فاتورة' : 'لم تُجرد', 'مسجلة في الحوش ولم يصوّرها أحد. أجاب الحراس عن '+sure+' مركبة من كل ما لم يُجرد. اعتمد النقل من هنا، وللخروج افتح ملف المركبة.', r.missing.filter(function(v){ return !inv || !inv[v.id]; }), missLine, true)
       + sec('other', 'وُجدت هنا ومسجلة في حوش آخر', 'اعتماد النقل يغيّر موقعها المسجل إلى '+esc(r.site_name)+'.', by.other_site||[], function(v){
           return line(v, 'كانت مسجلة في '+esc(v.from_name), v.here_now ? '<span class="tag s2">✓ نُقلت</span>' : v.status === 7 || v.status === 3 ? '' : mv(r.site, v.bay || v.old_bay, v)); }, true,
           moveAll.length > 1 ? '<button class="btn" id="irAll">اعتماد نقل الكل ('+moveAll.length+')</button>' : '')
@@ -4699,8 +4715,8 @@ function invReport(V, id){
     if($('irO')) $('irO').onclick = function(){ rpc('imp_inv_close', {p_inv:id, p_reopen:true}).then(function(){ toast('✓ أُعيد فتح الجرد'); go('#inv'); }).catch(function(e){ toast(e.message, 5000); }); };
     $('irX').onclick = function(){
       var base = function(v){ return [v.id, v.plate, v.tag_no ? tagLabel(v.tag_no) : '', v.vin, v.impound_no, v.make_model, v.color, v.bay]; };
-      invCsv('جرد '+r.site_name+' '+r.opened_at.slice(0,10), ['النتيجة','رقم الملف','اللوحة','رقم الملصق','رقم الهيكل','رقم الإيواء','النوع','اللون','المربع','الموقع المسجل','إفادة الحارس','ملاحظة','جردها'],
-        r.missing.map(function(v){ var k = v.check; return ['لم تُجرد'].concat(base(v), [r.site_name, k ? INV_ANS[k.answer]+(k.to_name ? ': '+k.to_name : '') : '', k ? k.note : '', k ? k.by : '']); })
+      invCsv('جرد '+r.site_name+' '+r.opened_at.slice(0,10), ['النتيجة','رقم الملف','اللوحة','رقم الملصق','رقم الهيكل','رقم الإيواء','النوع','اللون','المربع','الموقع المسجل','إفادة الحارس','ملاحظة','جردها','رقم الفاتورة','تاريخ الفاتورة','عميل الفاتورة'],
+        r.missing.map(function(v){ var k = v.check; return ['لم تُجرد'].concat(base(v), [r.site_name, k ? INV_ANS[k.answer]+(k.to_name ? ': '+k.to_name : '') : '', k ? k.note : '', k ? k.by : ''], function(f){ return f ? [f.number || 'أمر خروج بلا فاتورة', f.at ? fmtDate(f.at) : '', f.customer] : ['', '', '']; }(inv && inv[v.id])); })
           .concat(r.items.map(function(v){ return [INV_RES[v.result]].concat(base(v), [v.from_name||'', '', [v.note, v.no_plate ? 'بلا لوحة' : '', v.vin_unread ? 'رقم الهيكل غير مقروء' : ''].filter(Boolean).join(' · '), v.by]); })));
     };
   }).catch(function(e){ fail(V, invErr(e)); });
